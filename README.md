@@ -25,18 +25,28 @@ npm run build
 
 `npm run build` runs the static export through a CSP hash pipeline: double `next build`, hash every inline `<script>` in `out/`, check same-machine determinism, and **diff-check** against committed `.csp/csp-script-hashes.json` (fail-on-drift; never silently overwrites). `vercel.ts` and the engine vendored copy read that committed file only.
 
-The CI **build** job is **windows-latest** — when refreshing hashes for CI, regenerate on Windows without local `.env*` (Next inlines `NEXT_PUBLIC_*` into flight payloads):
+**The canonical build platform is Linux.** The CI **build** job runs on `ubuntu-latest`, which is also what Vercel builds on, so the committed manifest is always derived from the platform that serves it. Refresh the hashes on Linux (Node 24, no local `.env*`) with the helper script:
 
-```powershell
-Get-ChildItem .env* -ErrorAction SilentlyContinue | Rename-Item -NewName { $_.Name + ".__cspbak" }
-$env:UPDATE_CSP_MANIFEST = "1"
-npm run build
-Get-ChildItem *.env*.__cspbak, .env*.__cspbak -ErrorAction SilentlyContinue | ForEach-Object {
-  Rename-Item $_ ($_.Name -replace "\.__cspbak$", "")
-}
+```bash
+docker run --rm -v "${PWD}:/app" -w /app node:24-bookworm bash /app/scripts/linux-csp-refresh.sh
 ```
 
-Then commit `.csp/csp-script-hashes.json` (and re-vendor `ledgerful/src/commands/web/server/csp_script_hashes.json` when shipping with the engine). `UPDATE_CSP_MANIFEST=1` is refused when `CI` or `VERCEL` is set. Run `npm run csp:check` to verify coverage and that `script-src` never includes `'unsafe-inline'`.
+Then commit `.csp/csp-script-hashes.json` (and re-vendor `ledgerful/src/commands/web/server/csp_script_hashes.json` when shipping with the engine). `UPDATE_CSP_MANIFEST=1` is refused when `CI` or `VERCEL` is set, so a hosted build can never rewrite the baseline. Run `npm run csp:check` to verify coverage and that `script-src` never includes `'unsafe-inline'`.
+
+### Platform parity
+
+Next.js emits marginally different bytes on Windows: Tailwind's `oklch -> lab` conversion formats four float digits differently, which renames the single CSS chunk, which changes the RSC flight inline script that embeds that filename, which changes its CSP hash on all 18 routes. Consequences:
+
+- `npm run build` on Windows fails the drift gate against the Linux-derived manifest. That is intended: a Windows-local export must not be shipped or embedded, because the served CSP union would not cover its inline scripts.
+- The `csp-parity` CI job builds twice on Linux and asserts byte-identical output plus an exact match against the committed manifest and header.
+- The `csp-parity-cross-platform` CI job builds on Windows and asserts byte-for-byte equality with the Linux artifact. It fails while the float delta exists, naming the first differing route and byte offset.
+
+Record one emission without running the drift gate, then compare two emissions:
+
+```bash
+node scripts/csp-parity.mjs emit --label ubuntu --out .csp-parity/ubuntu
+node scripts/csp-parity.mjs compare --a .csp-parity/ubuntu --b .csp-parity/windows --canonical a
+```
 
 ## Change evidence
 

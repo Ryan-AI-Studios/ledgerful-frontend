@@ -17,6 +17,9 @@
 /.next/
 /out/
 
+# CSP parity emission artifacts (scripts/csp-parity.mjs)
+/.csp-parity/
+
 # production
 /build
 

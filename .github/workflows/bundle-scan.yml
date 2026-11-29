@@ -13,13 +13,13 @@ on:
     - cron: "0 6 * * 1"
 
 jobs:
-  # Committed CSP hashes are produced by Windows `next build` (ci.yml).
-  # Ubuntu Next emits different inline-script bytes, so a Linux rebuild
-  # fails the CSP drift gate before gitleaks ever runs. Match CI: Windows
-  # build, then scan the artifact on Ubuntu.
+  # The committed CSP hashes are produced by the Linux `next build` that CI and
+  # Vercel both run (ci.yml `build` job, ubuntu-latest). Build on the same
+  # platform here too: a Windows build emits different inline-script bytes and
+  # would fail the CSP drift gate before gitleaks ever runs.
   build:
     name: build
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:

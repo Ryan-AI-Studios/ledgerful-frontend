@@ -38,7 +38,8 @@ $protectionPath = "repos/${owner}/${repo}/branches/${branch}/protection"
 $requiredContexts = @(
   'ai-reviewed'              # Statuses API; owned by ai-review-gate.yml
   'contract-check'           # ci.yml job key (no explicit name:)
-  'build'                    # ci.yml job key
+  'build'                    # ci.yml job key (ubuntu-latest: canonical build platform)
+  'csp-parity'               # ci.yml job name: Linux byte-exact parity vs committed manifest
   'security/npm-audit'       # security.yml job name:
   'security/gitleaks'        # security.yml job name:
   'security/semgrep'         # security.yml job name:
@@ -46,6 +47,18 @@ $requiredContexts = @(
   'knip'                     # ci.yml job name:
   'provenance-check'         # ci.yml job name:
 )
+
+# Deliberately NOT required yet: `csp-parity-cross-platform` (windows-latest).
+# It asserts a Windows export is byte-identical to the canonical Linux export and
+# it fails today, naming the first differing route and byte: Tailwind's
+# `oklch -> lab` conversion formats four float digits differently on Windows, the
+# CSS chunk is named from its content, and that name is embedded in the hashed RSC
+# flight script (18/18 routes differ). Making it required today would block every
+# PR, including the PR that moves CI to Linux. Enforcement of "a non-Linux build
+# must never define the shipped union" does not depend on it: the required `build`
+# job runs the fail-on-drift gate on Linux, and `csp-parity` asserts exact equality
+# with the committed manifest. Promote this context only after the float delta is
+# removed from the CSS pipeline (or when the owner explicitly accepts a red gate).
 
 function Get-LiveEnforceAdmins {
   # Fail closed: never PUT if we cannot read live protection. Defaulting

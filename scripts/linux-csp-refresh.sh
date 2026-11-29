@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
-# Refresh committed CSP hashes under a Linux Node image (CI parity).
+# Refresh committed CSP hashes under a Linux Node image.
+#
+# This is the *canonical* refresh path: CI's required `build` job runs on
+# ubuntu-latest and Vercel builds on Linux, so the committed manifest must be
+# derived on Linux (option C — one canonical build platform). Windows output
+# differs (Tailwind oklch->lab float formatting renames the CSS chunk, which
+# changes the hashed inline flight script), so a Windows-local build fails the
+# drift gate by design.
+#
 # Hides local .env* so hashes match GitHub Actions (no secrets/.env.local).
 # Prefer image node:24-bookworm to match .github/workflows/ci.yml node-version: 24.
 set -euo pipefail
