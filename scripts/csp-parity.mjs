@@ -50,6 +50,7 @@ import {
   routeFor,
   scriptSrcHasUnsafeInline,
 } from "./csp-lib.mjs";
+import { normaliseExportLayout } from "./normalise-export-layout.mjs";
 
 /** Env vars that change exported bytes and must therefore match across builds. */
 const OUTPUT_AFFECTING_ENV = [
@@ -208,6 +209,10 @@ async function emit(flags) {
   if (build.status !== 0) {
     throw new Error(`csp-parity: next build failed (exit ${build.status ?? "null"}).`);
   }
+  // Next 16.4.6 writes RSC segment payloads under OS-derived names, so a Windows
+  // export nests them. Canonicalise before hashing so the comparison is about
+  // the artifact the browser receives, not about path separators.
+  await normaliseExportLayout(paths.outDir);
 
   const manifest = await extractManifest(paths.outDir);
   const routeCount = Object.keys(manifest.routes).length;

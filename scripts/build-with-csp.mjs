@@ -22,18 +22,23 @@ import {
   projectPaths,
 } from "./csp-lib.mjs";
 import { ensureSpaDirIndexHtml } from "./spa-dir-index-html.mjs";
+import { normaliseExportLayout } from "./normalise-export-layout.mjs";
 
 const paths = projectPaths();
 
-function runNextBuild() {
+async function runNextBuild() {
   const nextBin = path.join(paths.root, "node_modules", "next", "dist", "bin", "next");
-  // Static export dashboard — no --webpack (unlike ledgerful-web Vercel Node app).
+  // Static export dashboard - no --webpack (unlike ledgerful-web Vercel Node app).
   const result = spawnSync(process.execPath, [nextBin, "build"], {
     cwd: paths.root,
     env: process.env,
     stdio: "inherit",
   });
   if (result.status !== 0) process.exit(result.status ?? 1);
+  // Next 16.4.6 names RSC segment payloads from an OS path, so a Windows export
+  // nests them instead of using the name the browser requests. Repair the tree
+  // before it is hashed so both platforms produce the same artifact.
+  await normaliseExportLayout(paths.outDir);
 }
 
 function shouldUpdateManifest() {
@@ -56,14 +61,14 @@ function shouldUpdateManifest() {
 async function main() {
   await mkdir(paths.hashDirectory, { recursive: true });
 
-  runNextBuild();
+  await runNextBuild();
   // Hash extraction must run on the raw Next export *before* spa-dir index.html
   // copies — those copies duplicate route bodies and change the routes map key
   // layout even when the script-hash *union* is identical, which fails CI drift
   // checks against a pre-copy committed manifest.
   const first = await extractManifest(paths.outDir);
 
-  runNextBuild();
+  await runNextBuild();
   const second = await extractManifest(paths.outDir);
 
   if (!manifestsEqual(first, second)) {

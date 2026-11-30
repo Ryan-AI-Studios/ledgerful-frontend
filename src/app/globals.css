@@ -62,6 +62,37 @@
   --font-mono: var(--font-jetbrains-mono), "Fira Code", "Cascadia Code", ui-monospace, monospace;
 }
 
+/*
+ * Build reproducibility (Frontend #75 parity).
+ *
+ * Tailwind's default palette defines these seven tokens in `oklch()`. Lightning
+ * CSS (bundled in Turbopack) lowers `oklch()` to an sRGB fallback plus a
+ * `lab()` value inside `@supports (color:lab(0% 0 0))`. That lowering is native
+ * f32 maths (`powf`/`cbrt` from the platform libm) and is not bit-identical
+ * between MSVC and glibc: three of the seven `lab()` values differed in the
+ * sixth significant digit, which changed the stylesheet bytes, its content hash
+ * and therefore every route's CSP script hashes.
+ *
+ * Declaring the tokens here in `lab()` removes the conversion from the build:
+ * Lightning CSS passes a `lab()` value through as written and only derives the
+ * sRGB fallback, which is an 8-bit value and stable on both platforms. The
+ * values below are the ones a Linux build produced (the canonical platform);
+ * they are the sRGB-identical equivalent of Tailwind's `oklch()` originals.
+ *
+ * Do not add `oklch()`/`oklab()` values to this file: any colour that still
+ * needs a colour-space conversion reintroduces platform-dependent float noise,
+ * and `csp-parity` will (correctly) fail with a byte offset.
+ */
+@theme {
+  --color-indigo-400: lab(59.866% 22.4834 -64.4485);
+  --color-indigo-500: lab(48.295% 38.3129 -81.9673);
+  --color-gray-400: lab(65.9269% -0.832707 -8.17473);
+  --color-gray-500: lab(47.7841% -0.393182 -10.0268);
+  --color-gray-600: lab(35.6337% -1.58697 -10.8425);
+  --color-gray-700: lab(27.1134% -0.956401 -12.3224);
+  --color-gray-800: lab(16.1051% -1.18239 -11.7533);
+}
+
 @theme inline {
   --color-background: var(--color-surface);
   --color-foreground: var(--color-text-primary);
