@@ -22,30 +22,38 @@ import {
   projectPaths,
 } from "./csp-lib.mjs";
 import { ensureSpaDirIndexHtml } from "./spa-dir-index-html.mjs";
+import { normaliseExportLayout } from "./normalise-export-layout.mjs";
 
 const paths = projectPaths();
 
-function runNextBuild() {
+async function runNextBuild() {
   const nextBin = path.join(paths.root, "node_modules", "next", "dist", "bin", "next");
-  // Static export dashboard — no --webpack (unlike ledgerful-web Vercel Node app).
+  // Static export dashboard - no --webpack (unlike ledgerful-web Vercel Node app).
   const result = spawnSync(process.execPath, [nextBin, "build"], {
     cwd: paths.root,
     env: process.env,
     stdio: "inherit",
   });
   if (result.status !== 0) process.exit(result.status ?? 1);
+  // Next 16.4.6 names RSC segment payloads from an OS path, so a Windows export
+  // nests them instead of using the name the browser requests. Repair the tree
+  // before it is hashed so both platforms produce the same artifact.
+  await normaliseExportLayout(paths.outDir);
 }
 
 function shouldUpdateManifest() {
   if (process.env.UPDATE_CSP_MANIFEST !== "1") return false;
+  // Never rewrite the baseline from a hosted build, even if CSP_REFRESH=1 leaks
+  // into the environment.
+  if (process.env.VERCEL === "1" || process.env.VERCEL === "true") {
+    throw new Error(
+      "UPDATE_CSP_MANIFEST=1 is local-only. CI/Vercel must use the committed .csp/csp-script-hashes.json (fail-on-drift).",
+    );
+  }
   // CSP_REFRESH=1 is the Linux docker/CI-parity path: Next must see CI=true
   // (GHA emission) while still being allowed to write the committed file.
   if (process.env.CSP_REFRESH === "1") return true;
-  if (
-    process.env.CI === "true" ||
-    process.env.VERCEL === "1" ||
-    process.env.VERCEL === "true"
-  ) {
+  if (process.env.CI === "true") {
     throw new Error(
       "UPDATE_CSP_MANIFEST=1 is local-only. CI/Vercel must use the committed .csp/csp-script-hashes.json (fail-on-drift).",
     );
@@ -54,16 +62,32 @@ function shouldUpdateManifest() {
 }
 
 async function main() {
+  // CSP hashes are canonical on Node 24 (CI and `engines`). Node 26 chunks the
+  // React RSC stream differently and emits extra inline `self.__next_f.push`
+  // scripts, which changes the hash set without changing the source. Fail with
+  // the real cause instead of a misleading "CSP drift" against the committed file.
+  const canonicalNodeMajor = 24;
+  const nodeMajor = Number.parseInt(process.versions.node.split(".")[0], 10);
+  if (nodeMajor !== canonicalNodeMajor) {
+    throw new Error(
+      `Unsupported Node major ${nodeMajor} (${process.versions.node}) for CSP hashing; ` +
+        `the canonical runtime is Node ${canonicalNodeMajor}.x (package.json engines, CI and Vercel). ` +
+        `Other majors can chunk the RSC stream differently and emit extra inline scripts, so a ` +
+        `manifest built here would fail on the canonical runtime. Pin Node ${canonicalNodeMajor}.x ` +
+        `instead of regenerating the manifest.`,
+    );
+  }
+
   await mkdir(paths.hashDirectory, { recursive: true });
 
-  runNextBuild();
+  await runNextBuild();
   // Hash extraction must run on the raw Next export *before* spa-dir index.html
   // copies — those copies duplicate route bodies and change the routes map key
   // layout even when the script-hash *union* is identical, which fails CI drift
   // checks against a pre-copy committed manifest.
   const first = await extractManifest(paths.outDir);
 
-  runNextBuild();
+  await runNextBuild();
   const second = await extractManifest(paths.outDir);
 
   if (!manifestsEqual(first, second)) {

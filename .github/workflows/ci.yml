@@ -29,8 +29,14 @@ jobs:
       - name: Check API contract is up-to-date and no hand-declared wire interfaces remain
         run: npm run contract:check
 
+  # The deployed platform is Linux. This job must run on ubuntu-latest so the
+  # bytes it certifies are the bytes Vercel's Linux builder produces and serves:
+  # the committed `.csp/csp-script-hashes.json` is Linux-derived, and
+  # `scripts/build-with-csp.mjs` fails on any drift from it. Windows output is
+  # byte-identical after this change (the csp-parity jobs below prove it on every
+  # run), but Linux remains the platform that defines the committed union.
   build:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
@@ -64,6 +70,98 @@ jobs:
           path: .next/
           retention-days: 1
           include-hidden-files: true
+
+  # Platform parity on the deployed platform: two independent Linux builds must
+  # produce byte-identical exports AND reproduce the committed CSP manifest and
+  # header exactly. This, not a Windows build, is what makes the hosted gate
+  # satisfiable — the union Vercel serves was built on Linux.
+  csp-parity:
+    name: csp-parity
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build twice on Linux and compare byte-for-byte with the frozen baseline
+        run: |
+          node scripts/csp-parity.mjs emit --label ubuntu-run1 --out .csp-parity/ubuntu-run1
+          node scripts/csp-parity.mjs emit --label ubuntu-run2 --out .csp-parity/ubuntu-run2
+          node scripts/csp-parity.mjs compare \
+            --a .csp-parity/ubuntu-run1 \
+            --b .csp-parity/ubuntu-run2 \
+            --canonical a
+
+      - name: Upload canonical parity emission
+        # actions/upload-artifact v7.0.1 -> 043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: csp-parity-ubuntu
+          path: .csp-parity/ubuntu-run1/
+          retention-days: 3
+          # The emission directory is dot-prefixed; keep hidden files explicit so
+          # a future runner/action change cannot silently upload nothing, and fail
+          # the job if the tree is missing rather than handing a red herring to
+          # csp-parity-cross-platform.
+          include-hidden-files: true
+          if-no-files-found: error
+
+  # Cross-platform byte equality (owner-required, not weakened here): a Windows
+  # build must produce the same export bytes as the canonical Linux build, so a
+  # Windows-local embedded build cannot silently drift from the shipped CSP
+  # union.
+  #
+  # This passes after the platform-independent export work: the seven Tailwind
+  # palette tokens used by the app are declared in `lab()` (no Lightning CSS
+  # platform `f32` oklch->lab conversion) and Next 16.4.6's OS-derived RSC payload
+  # paths are normalised, so no CSS chunk or flight script is renumbered. The
+  # comparison stays strict — any new platform delta fails here and names the
+  # first differing route and byte offset.
+  csp-parity-cross-platform:
+    name: csp-parity-cross-platform
+    needs: csp-parity
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download canonical Linux parity emission
+        # actions/download-artifact v8.0.1 -> 3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: csp-parity-ubuntu
+          path: .csp-parity/ubuntu
+
+      - name: Build on Windows
+        run: node scripts/csp-parity.mjs emit --label windows --out .csp-parity/windows
+
+      - name: Compare the Windows export against the canonical Linux export
+        run: >
+          node scripts/csp-parity.mjs compare
+          --a .csp-parity/ubuntu
+          --b .csp-parity/windows
+          --canonical a
 
   telemetry-ingest:
     name: telemetry-ingest

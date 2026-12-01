@@ -15,6 +15,9 @@ const eslintConfig = defineConfig([
     // Generated API contract types:
     "src/lib/api/generated.d.ts",
     "src/lib/api/contract/openapi.json",
+    // Parity emission artifacts (scripts/csp-parity.mjs) contain full copies of
+    // the exported `out/` tree, including minified chunks.
+    ".csp-parity/**",
   ]),
   {
     settings: {

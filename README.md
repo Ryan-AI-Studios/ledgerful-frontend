@@ -25,18 +25,28 @@ npm run build
 
 `npm run build` runs the static export through a CSP hash pipeline: double `next build`, hash every inline `<script>` in `out/`, check same-machine determinism, and **diff-check** against committed `.csp/csp-script-hashes.json` (fail-on-drift; never silently overwrites). `vercel.ts` and the engine vendored copy read that committed file only.
 
-The CI **build** job is **windows-latest** — when refreshing hashes for CI, regenerate on Windows without local `.env*` (Next inlines `NEXT_PUBLIC_*` into flight payloads):
+**The canonical build platform is Linux on Node 24.** The CI **build** job runs on `ubuntu-latest` with `node-version: 24`, which is also what Vercel builds on, so the committed manifest is always derived from the platform that serves it. `package.json` pins `engines.node` to `24.x` and `scripts/build-with-csp.mjs` refuses any other major with an explicit message (Node 26 chunks the RSC stream differently and adds inline `self.__next_f.push` scripts, which would otherwise look like manifest drift). Refresh the hashes on Linux (Node 24, no local `.env*`) with the helper script:
 
-```powershell
-Get-ChildItem .env* -ErrorAction SilentlyContinue | Rename-Item -NewName { $_.Name + ".__cspbak" }
-$env:UPDATE_CSP_MANIFEST = "1"
-npm run build
-Get-ChildItem *.env*.__cspbak, .env*.__cspbak -ErrorAction SilentlyContinue | ForEach-Object {
-  Rename-Item $_ ($_.Name -replace "\.__cspbak$", "")
-}
+```bash
+docker run --rm -v "${PWD}:/app" -w /app node:24-bookworm bash /app/scripts/linux-csp-refresh.sh
 ```
 
-Then commit `.csp/csp-script-hashes.json` (and re-vendor `ledgerful/src/commands/web/server/csp_script_hashes.json` when shipping with the engine). `UPDATE_CSP_MANIFEST=1` is refused when `CI` or `VERCEL` is set. Run `npm run csp:check` to verify coverage and that `script-src` never includes `'unsafe-inline'`.
+Then commit `.csp/csp-script-hashes.json` (and re-vendor `ledgerful/src/commands/web/server/csp_script_hashes.json` when shipping with the engine). `UPDATE_CSP_MANIFEST=1` is refused when `CI` or `VERCEL` is set, so a hosted build can never rewrite the baseline. Run `npm run csp:check` to verify coverage and that `script-src` never includes `'unsafe-inline'`.
+
+### Platform parity
+
+Next.js and Lightning CSS used to emit marginally different bytes on Windows: Tailwind's `oklch -> lab` conversion produced different `f32` libm results, which renamed the single CSS chunk, which changed the RSC flight inline script that embeds that filename, which changed its CSP hash on all 18 routes. This change declares the seven palette tokens the app uses in `lab()` directly, so that conversion never runs, and normalises Next 16.4.6's OS-derived RSC payload paths; together those make Windows output byte-identical. Consequences:
+
+- `npm run build` on Windows now matches the committed manifest. Any CSS change still fails the drift gate on both platforms until the Linux manifest is refreshed; after a refresh, only a Windows build (and `csp-parity-cross-platform`) catches a reintroduced `oklch` token, so that job is the regression guard.
+- The `csp-parity` CI job builds twice on Linux and asserts byte-identical output plus an exact match against the committed manifest and header.
+- The `csp-parity-cross-platform` CI job builds on Windows and asserts byte-for-byte equality with the Linux artifact. It passes today and is the regression guard for any new platform delta; it names the first differing route and byte offset.
+
+Record one emission without running the drift gate, then compare two emissions:
+
+```bash
+node scripts/csp-parity.mjs emit --label ubuntu --out .csp-parity/ubuntu
+node scripts/csp-parity.mjs compare --a .csp-parity/ubuntu --b .csp-parity/windows --canonical a
+```
 
 ## Change evidence
 
