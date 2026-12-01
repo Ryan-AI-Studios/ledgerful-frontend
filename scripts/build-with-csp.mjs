@@ -69,8 +69,9 @@ async function main() {
     throw new Error(
       `Unsupported Node major ${nodeMajor} (${process.versions.node}) for CSP hashing; ` +
         `the canonical runtime is Node ${canonicalNodeMajor}.x (package.json engines, CI and Vercel). ` +
-        `Node ${nodeMajor} emits extra inline RSC-flight scripts, so a manifest built here would ` +
-        `fail on the canonical runtime. Pin Node ${canonicalNodeMajor}.x instead of regenerating the manifest.`,
+        `Other majors can chunk the RSC stream differently and emit extra inline scripts, so a ` +
+        `manifest built here would fail on the canonical runtime. Pin Node ${canonicalNodeMajor}.x ` +
+        `instead of regenerating the manifest.`,
     );
   }
 

@@ -3,10 +3,9 @@
 #
 # This is the *canonical* refresh path: CI's required `build` job runs on
 # ubuntu-latest and Vercel builds on Linux, so the committed manifest must be
-# derived on Linux (option C — one canonical build platform). Windows output
-# differs (Tailwind oklch->lab float formatting renames the CSS chunk, which
-# changes the hashed inline flight script), so a Windows-local build fails the
-# drift gate by design.
+# derived on Linux (option C - one canonical build platform). Windows output is
+# byte-identical since the palette tokens moved to `lab()`, and
+# csp-parity-cross-platform proves it on every run.
 #
 # Hides local .env* so hashes match GitHub Actions (no secrets/.env.local).
 # Prefer image node:24-bookworm to match .github/workflows/ci.yml node-version: 24.
@@ -16,14 +15,14 @@ node -v
 npm -v
 
 bak_suffix=".__cspbak"
-for f in .env .env.local .env.development .env.production; do
+for f in .env .env.local .env.development .env.development.local .env.production .env.production.local; do
   if [[ -f "$f" ]]; then
     mv "$f" "${f}${bak_suffix}"
   fi
 done
 
 restore() {
-  for f in .env .env.local .env.development .env.production; do
+  for f in .env .env.local .env.development .env.development.local .env.production .env.production.local; do
     if [[ -f "${f}${bak_suffix}" ]]; then
       mv "${f}${bak_suffix}" "$f"
     fi

@@ -64,7 +64,14 @@ const OUTPUT_AFFECTING_ENV = [
  * taken with them present is not a CI-equivalent build. `linux-csp-refresh.sh`
  * hides these for the same reason.
  */
-const LOCAL_ENV_FILES = [".env", ".env.local", ".env.development", ".env.production"];
+const LOCAL_ENV_FILES = [
+  ".env",
+  ".env.local",
+  ".env.development",
+  ".env.development.local",
+  ".env.production",
+  ".env.production.local",
+];
 
 const USAGE = `csp-parity — cross-platform CSP hash evidence
 
@@ -177,7 +184,14 @@ async function readEmission(directory) {
 function emitEnv() {
   const env = { ...process.env, CI: "true", NEXT_TELEMETRY_DISABLED: "1" };
   const stripped = [];
-  for (const key of ["VERCEL", "VERCEL_ENV", "VERCEL_URL", "VERCEL_TARGET_ENV"]) {
+  for (const key of [
+    "VERCEL",
+    "VERCEL_ENV",
+    "VERCEL_URL",
+    "VERCEL_TARGET_ENV",
+    "VERCEL_BRANCH_URL",
+    "VERCEL_PROJECT_PRODUCTION_URL",
+  ]) {
     if (env[key] !== undefined) {
       stripped.push(key);
       delete env[key];
@@ -190,6 +204,16 @@ async function emit(flags) {
   const label = requireFlag(flags, "label");
   const outArg = requireFlag(flags, "out");
   const paths = projectPaths();
+  // Same canonical-runtime rule as `npm run build`: Node 26 chunks the RSC
+  // stream differently, which would surface here as a bogus platform delta.
+  const canonicalNodeMajor = 24;
+  const nodeMajor = Number.parseInt(process.versions.node.split(".")[0], 10);
+  if (nodeMajor !== canonicalNodeMajor) {
+    throw new Error(
+      `csp-parity: unsupported Node major ${nodeMajor} (${process.versions.node}); ` +
+        `the canonical emission runtime is Node ${canonicalNodeMajor}.x.`,
+    );
+  }
   await assertNoLocalEnv(paths.root);
 
   const outDir = path.resolve(paths.root, outArg);
@@ -351,6 +375,11 @@ async function compare(flags) {
   if (aDir === bDir) {
     throw new Error("csp-parity: --a and --b must be different emissions.");
   }
+  if (flags.canonical !== undefined && flags.canonical !== "a" && flags.canonical !== "b") {
+    throw new Error(
+      `csp-parity: --canonical must be "a" or "b" (got ${JSON.stringify(flags.canonical)}).`,
+    );
+  }
   const canonicalSide = flags.canonical === "b" ? "b" : "a";
   const baselinePath = path.resolve(flags.baseline ?? projectPaths().hashFile);
 
@@ -359,6 +388,29 @@ async function compare(flags) {
   const canonical = canonicalSide === "a" ? a : b;
   const baseline = await loadCommittedManifest(baselinePath);
   const failures = [];
+
+  // A comparison over an empty tree/manifest/union would pass vacuously. Refuse
+  // before any check runs: an empty baseline, an empty emission or a missing
+  // union is an invalid comparison, not a clean result.
+  const baselineRoutes = Object.keys(baseline.routes ?? {});
+  if (baselineRoutes.length === 0 || (baseline.union ?? []).length === 0) {
+    throw new Error(
+      `csp-parity: committed baseline ${baselinePath} has an empty route matrix or union — ` +
+        "refusing a vacuous comparison.",
+    );
+  }
+  for (const emission of [a, b]) {
+    if (
+      Object.keys(emission.manifest.routes ?? {}).length === 0 ||
+      (emission.manifest.union ?? []).length === 0 ||
+      emission.files.length === 0
+    ) {
+      throw new Error(
+        `csp-parity: emission ${emission.platform.label} has an empty manifest/union/out tree — ` +
+          "refusing a vacuous comparison.",
+      );
+    }
+  }
 
   // 1. The comparison is only meaningful if both builds saw the same
   //    output-affecting environment; different env would be reported as

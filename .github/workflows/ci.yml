@@ -32,8 +32,9 @@ jobs:
   # The deployed platform is Linux. This job must run on ubuntu-latest so the
   # bytes it certifies are the bytes Vercel's Linux builder produces and serves:
   # the committed `.csp/csp-script-hashes.json` is Linux-derived, and
-  # `scripts/build-with-csp.mjs` fails on any drift from it. A Windows-local
-  # build therefore cannot pass this gate (see the csp-parity jobs below).
+  # `scripts/build-with-csp.mjs` fails on any drift from it. Windows output is
+  # byte-identical since `b3c1b5a` (the csp-parity jobs below prove it on every
+  # run), but Linux remains the platform that defines the committed union.
   build:
     runs-on: ubuntu-latest
 
@@ -108,18 +109,23 @@ jobs:
           name: csp-parity-ubuntu
           path: .csp-parity/ubuntu-run1/
           retention-days: 3
+          # The emission directory is dot-prefixed; keep hidden files explicit so
+          # a future runner/action change cannot silently upload nothing, and fail
+          # the job if the tree is missing rather than handing a red herring to
+          # csp-parity-cross-platform.
+          include-hidden-files: true
+          if-no-files-found: error
 
   # Cross-platform byte equality (owner-required, not weakened here): a Windows
   # build must produce the same export bytes as the canonical Linux build, so a
   # Windows-local embedded build cannot silently drift from the shipped CSP
   # union.
   #
-  # Expected result today: FAIL. Tailwind's `oklch -> lab` conversion formats 4
-  # float bytes differently on Windows, the CSS chunk is named from its content,
-  # and that name is embedded in the hashed RSC flight script, so 18/18 routes
-  # differ. Making Linux canonical (option C) decides *which* platform is
-  # correct; it does not make the two platforms agree. The failure below names
-  # the first differing route and byte offset so the delta is never silent.
+  # This passed from `b3c1b5a`: the seven Tailwind palette tokens used by the app
+  # are declared in `lab()`, so Lightning CSS no longer performs the platform
+  # `f32` oklch->lab conversion that used to renumber the CSS chunk and the RSC
+  # flight script. The comparison stays strict — any new platform delta fails
+  # here and names the first differing route and byte offset.
   csp-parity-cross-platform:
     name: csp-parity-cross-platform
     needs: csp-parity

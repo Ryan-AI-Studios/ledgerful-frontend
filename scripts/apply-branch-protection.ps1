@@ -50,15 +50,12 @@ $requiredContexts = @(
 
 # Deliberately NOT required yet: `csp-parity-cross-platform` (windows-latest).
 # It asserts a Windows export is byte-identical to the canonical Linux export and
-# it fails today, naming the first differing route and byte: Tailwind's
-# `oklch -> lab` conversion formats four float digits differently on Windows, the
-# CSS chunk is named from its content, and that name is embedded in the hashed RSC
-# flight script (18/18 routes differ). Making it required today would block every
-# PR, including the PR that moves CI to Linux. Enforcement of "a non-Linux build
-# must never define the shipped union" does not depend on it: the required `build`
-# job runs the fail-on-drift gate on Linux, and `csp-parity` asserts exact equality
-# with the committed manifest. Promote this context only after the float delta is
-# removed from the CSS pipeline (or when the owner explicitly accepts a red gate).
+# it passes since b3c1b5a: the palette tokens are declared in `lab()`, so the
+# platform float conversion that used to renumber the CSS chunk and the hashed RSC
+# flight script no longer runs. It stays non-required until the owner promotes it;
+# enforcement of "a non-Linux build must never define the shipped union" does not
+# depend on it: the required `build` job runs the fail-on-drift gate on Linux, and
+# `csp-parity` asserts exact equality with the committed manifest.
 
 function Get-LiveEnforceAdmins {
   # Fail closed: never PUT if we cannot read live protection. Defaulting

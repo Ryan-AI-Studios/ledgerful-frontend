@@ -35,11 +35,11 @@ Then commit `.csp/csp-script-hashes.json` (and re-vendor `ledgerful/src/commands
 
 ### Platform parity
 
-Next.js emits marginally different bytes on Windows: Tailwind's `oklch -> lab` conversion formats four float digits differently, which renames the single CSS chunk, which changes the RSC flight inline script that embeds that filename, which changes its CSP hash on all 18 routes. Consequences:
+Next.js and Lightning CSS used to emit marginally different bytes on Windows: Tailwind's `oklch -> lab` conversion formatted four float digits differently through the platform libm, which renamed the single CSS chunk, which changed the RSC flight inline script that embeds that filename, which changed its CSP hash on all 18 routes. Since `b3c1b5a` the seven palette tokens the app uses are declared in `lab()` directly, so that conversion never runs and Windows output is byte-identical. Consequences:
 
-- `npm run build` on Windows fails the drift gate against the Linux-derived manifest. That is intended: a Windows-local export must not be shipped or embedded, because the served CSP union would not cover its inline scripts.
+- `npm run build` on Windows now matches the committed manifest. If a new utility class reintroduces an `oklch` token, the drift gate fails again (on either platform) rather than shipping an uncovered export.
 - The `csp-parity` CI job builds twice on Linux and asserts byte-identical output plus an exact match against the committed manifest and header.
-- The `csp-parity-cross-platform` CI job builds on Windows and asserts byte-for-byte equality with the Linux artifact. It fails while the float delta exists, naming the first differing route and byte offset.
+- The `csp-parity-cross-platform` CI job builds on Windows and asserts byte-for-byte equality with the Linux artifact. It passes today and is the regression guard for any new platform delta; it names the first differing route and byte offset.
 
 Record one emission without running the drift gate, then compare two emissions:
 
