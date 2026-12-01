@@ -24,8 +24,16 @@ import {
 const csp = buildVercelCsp(loadCommittedUnionSync(), apiOriginFromEnv());
 
 export const config: VercelConfig = {
-  framework: "nextjs",
+  // The dashboard is a *static* export served by the engine. Building it with
+  // Vercel's Next.js adapter injects a preview-only instrumentation client chunk,
+  // which changes the RSC payload/chunk list on every route and therefore every
+  // committed CSP hash (19 hashes, different values, on the same 18 routes).
+  // `framework: null` + `outputDirectory` makes Vercel serve exactly the `out/`
+  // tree that `npm run build` hashed and diff-checked, so the deployed bytes and
+  // the CSP manifest stay identical to CI.
+  framework: null,
   buildCommand: "npm run build",
+  outputDirectory: "out",
   installCommand: "npm ci",
   regions: ["iad1"],
   env: {
