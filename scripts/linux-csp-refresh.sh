@@ -4,8 +4,9 @@
 # This is the *canonical* refresh path: CI's required `build` job runs on
 # ubuntu-latest and Vercel builds on Linux, so the committed manifest must be
 # derived on Linux (option C - one canonical build platform). Windows output is
-# byte-identical since the palette tokens moved to `lab()`, and
-# csp-parity-cross-platform proves it on every run.
+# byte-identical after the platform-independent export work (palette tokens in
+# `lab()`, normalised RSC payload paths), and csp-parity-cross-platform proves it
+# on every run.
 #
 # Hides local .env* so hashes match GitHub Actions (no secrets/.env.local).
 # Prefer image node:24-bookworm to match .github/workflows/ci.yml node-version: 24.

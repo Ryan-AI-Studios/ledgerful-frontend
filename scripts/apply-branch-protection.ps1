@@ -50,12 +50,12 @@ $requiredContexts = @(
 
 # Deliberately NOT required yet: `csp-parity-cross-platform` (windows-latest).
 # It asserts a Windows export is byte-identical to the canonical Linux export and
-# it passes since b3c1b5a: the palette tokens are declared in `lab()`, so the
-# platform float conversion that used to renumber the CSS chunk and the hashed RSC
-# flight script no longer runs. It stays non-required until the owner promotes it;
-# enforcement of "a non-Linux build must never define the shipped union" does not
-# depend on it: the required `build` job runs the fail-on-drift gate on Linux, and
-# `csp-parity` asserts exact equality with the committed manifest.
+# it passes after the platform-independent export work: the palette tokens are
+# declared in `lab()` (no platform float conversion) and Next 16.4.6's OS-derived
+# RSC payload paths are normalised. It stays non-required until the owner promotes
+# it; enforcement of "a non-Linux build must never define the shipped union" does
+# not depend on it: the required `build` job runs the fail-on-drift gate on Linux,
+# and `csp-parity` asserts exact equality with the committed manifest.
 
 function Get-LiveEnforceAdmins {
   # Fail closed: never PUT if we cannot read live protection. Defaulting

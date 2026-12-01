@@ -35,9 +35,9 @@ Then commit `.csp/csp-script-hashes.json` (and re-vendor `ledgerful/src/commands
 
 ### Platform parity
 
-Next.js and Lightning CSS used to emit marginally different bytes on Windows: Tailwind's `oklch -> lab` conversion formatted four float digits differently through the platform libm, which renamed the single CSS chunk, which changed the RSC flight inline script that embeds that filename, which changed its CSP hash on all 18 routes. Since `b3c1b5a` the seven palette tokens the app uses are declared in `lab()` directly, so that conversion never runs and Windows output is byte-identical. Consequences:
+Next.js and Lightning CSS used to emit marginally different bytes on Windows: Tailwind's `oklch -> lab` conversion produced different `f32` libm results, which renamed the single CSS chunk, which changed the RSC flight inline script that embeds that filename, which changed its CSP hash on all 18 routes. This change declares the seven palette tokens the app uses in `lab()` directly, so that conversion never runs, and normalises Next 16.4.6's OS-derived RSC payload paths; together those make Windows output byte-identical. Consequences:
 
-- `npm run build` on Windows now matches the committed manifest. If a new utility class reintroduces an `oklch` token, the drift gate fails again (on either platform) rather than shipping an uncovered export.
+- `npm run build` on Windows now matches the committed manifest. Any CSS change still fails the drift gate on both platforms until the Linux manifest is refreshed; after a refresh, only a Windows build (and `csp-parity-cross-platform`) catches a reintroduced `oklch` token, so that job is the regression guard.
 - The `csp-parity` CI job builds twice on Linux and asserts byte-identical output plus an exact match against the committed manifest and header.
 - The `csp-parity-cross-platform` CI job builds on Windows and asserts byte-for-byte equality with the Linux artifact. It passes today and is the regression guard for any new platform delta; it names the first differing route and byte offset.
 

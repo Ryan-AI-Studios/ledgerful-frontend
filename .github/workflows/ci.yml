@@ -33,7 +33,7 @@ jobs:
   # bytes it certifies are the bytes Vercel's Linux builder produces and serves:
   # the committed `.csp/csp-script-hashes.json` is Linux-derived, and
   # `scripts/build-with-csp.mjs` fails on any drift from it. Windows output is
-  # byte-identical since `b3c1b5a` (the csp-parity jobs below prove it on every
+  # byte-identical after this change (the csp-parity jobs below prove it on every
   # run), but Linux remains the platform that defines the committed union.
   build:
     runs-on: ubuntu-latest
@@ -121,11 +121,12 @@ jobs:
   # Windows-local embedded build cannot silently drift from the shipped CSP
   # union.
   #
-  # This passed from `b3c1b5a`: the seven Tailwind palette tokens used by the app
-  # are declared in `lab()`, so Lightning CSS no longer performs the platform
-  # `f32` oklch->lab conversion that used to renumber the CSS chunk and the RSC
-  # flight script. The comparison stays strict — any new platform delta fails
-  # here and names the first differing route and byte offset.
+  # This passes after the platform-independent export work: the seven Tailwind
+  # palette tokens used by the app are declared in `lab()` (no Lightning CSS
+  # platform `f32` oklch->lab conversion) and Next 16.4.6's OS-derived RSC payload
+  # paths are normalised, so no CSS chunk or flight script is renumbered. The
+  # comparison stays strict — any new platform delta fails here and names the
+  # first differing route and byte offset.
   csp-parity-cross-platform:
     name: csp-parity-cross-platform
     needs: csp-parity

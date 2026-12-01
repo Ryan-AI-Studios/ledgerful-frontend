@@ -35,6 +35,12 @@ export const config: VercelConfig = {
   buildCommand: "npm run build",
   outputDirectory: "out",
   installCommand: "npm ci",
+  // With no framework adapter, Vercel must be told how the export is addressed:
+  // serve `route.html` at `/route` and canonicalise the trailing slash. The
+  // content-hashed static chunks also lose the adapter's automatic immutable
+  // cache header, so restore it explicitly.
+  cleanUrls: true,
+  trailingSlash: false,
   regions: ["iad1"],
   env: {
     NEXT_TELEMETRY_DISABLED: "1",
@@ -45,6 +51,9 @@ export const config: VercelConfig = {
     },
   },
   headers: [
+    routes.header("/_next/static/(.*)", [
+      { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
+    ]),
     routes.header("/(.*)", [
       { key: "Content-Security-Policy", value: csp },
       { key: "Strict-Transport-Security", value: HSTS_VALUE },

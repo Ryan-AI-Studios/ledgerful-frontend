@@ -43,14 +43,17 @@ async function runNextBuild() {
 
 function shouldUpdateManifest() {
   if (process.env.UPDATE_CSP_MANIFEST !== "1") return false;
+  // Never rewrite the baseline from a hosted build, even if CSP_REFRESH=1 leaks
+  // into the environment.
+  if (process.env.VERCEL === "1" || process.env.VERCEL === "true") {
+    throw new Error(
+      "UPDATE_CSP_MANIFEST=1 is local-only. CI/Vercel must use the committed .csp/csp-script-hashes.json (fail-on-drift).",
+    );
+  }
   // CSP_REFRESH=1 is the Linux docker/CI-parity path: Next must see CI=true
   // (GHA emission) while still being allowed to write the committed file.
   if (process.env.CSP_REFRESH === "1") return true;
-  if (
-    process.env.CI === "true" ||
-    process.env.VERCEL === "1" ||
-    process.env.VERCEL === "true"
-  ) {
+  if (process.env.CI === "true") {
     throw new Error(
       "UPDATE_CSP_MANIFEST=1 is local-only. CI/Vercel must use the committed .csp/csp-script-hashes.json (fail-on-drift).",
     );

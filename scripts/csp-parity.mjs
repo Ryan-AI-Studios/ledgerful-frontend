@@ -51,6 +51,7 @@ import {
   scriptSrcHasUnsafeInline,
 } from "./csp-lib.mjs";
 import { normaliseExportLayout } from "./normalise-export-layout.mjs";
+import { ensureSpaDirIndexHtml } from "./spa-dir-index-html.mjs";
 
 /** Env vars that change exported bytes and must therefore match across builds. */
 const OUTPUT_AFFECTING_ENV = [
@@ -243,6 +244,10 @@ async function emit(flags) {
   if (routeCount === 0) {
     throw new Error(`csp-parity: no HTML routes found under ${paths.outDir}.`);
   }
+  // Hash first, then materialise the ServeDir/Vercel directory indexes, exactly
+  // as `npm run build` does. `emit` must certify the full shipped tree (134
+  // files), not just the pre-copy export (119).
+  await ensureSpaDirIndexHtml(paths.outDir);
 
   const manifestJson = `${JSON.stringify(manifest, null, 2)}\n`;
   const files = await walkFiles(paths.outDir);
