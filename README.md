@@ -48,6 +48,23 @@ node scripts/csp-parity.mjs emit --label ubuntu --out .csp-parity/ubuntu
 node scripts/csp-parity.mjs compare --a .csp-parity/ubuntu --b .csp-parity/windows --canonical a
 ```
 
+## Deploy (prebuilt, preview-only)
+
+The dashboard is deployed as a **prebuilt artifact**: CI builds the static export once, checks its CSP hashes, and ships those exact bytes. Vercel does not compile the sources.
+
+[`.github/workflows/vercel-prebuilt.yml`](.github/workflows/vercel-prebuilt.yml) runs on every pull request, every push to `main`, and on manual dispatch:
+
+1. **`build-and-hash-check`** (always) runs `npm ci` + `npm run build` on `ubuntu-latest` with Node 24 — the canonical platform — so the CSP gate above is the one that decides. It then re-asserts the printed `CSP manifest matches committed file (N unique hashes, M routes)` line against the counts in `.csp/csp-script-hashes.json`, and uploads `out/` with a hash receipt (SHA-256 of the committed manifest, of every file, and a tree digest).
+2. **`deploy-preview`** (`main` only) downloads that artifact, re-verifies it against the receipt, packages it with `vercel pull --environment=preview` + `vercel build`, proves the packaged `.vercel/output/static` tree is byte-identical to the hash-checked artifact, and uploads it with `vercel deploy --prebuilt`. The packaged output and a deploy receipt are attached to the run.
+
+**Preview only.** The workflow never passes a production flag, never assigns a domain or alias, and never changes project settings. Production deployment requires separate owner authority; do not add a production flag to this pipeline to finish a release.
+
+**One owner step.** In the repository's protected `vercel-frontend` environment, add `VERCEL_TOKEN` together with `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`. Until those exist, `deploy-preview` emits a single warning naming the missing values and skips every deploy step — an unprovisioned secret never turns CI red, and the pipeline works as soon as the values are present.
+
+The environment requires reviewer approval and only permits deployments from `main`, so a manual dispatch from another branch is skipped rather than run.
+
+**Turn Vercel source builds off only after this pipeline's first green run.** The Git integration is deliberately left enabled until then, so the project keeps a working build path. Once a run has built, hash-checked and preview-deployed successfully, disable the project's Git-driven source builds. Do not disable them in the same change that introduces this pipeline.
+
 ## Change evidence
 
 Open **View evidence** on a committed row in **Changes** to see the exact Git pair served by your local daemon. Choose a compatible first-parent baseline to see differences in resolved call counts. **Verification** shows the recorded selection and command outcomes for the revision when available. Demo data and older daemons retain the ordinary Changes list.
