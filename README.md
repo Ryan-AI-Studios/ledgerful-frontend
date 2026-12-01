@@ -25,7 +25,7 @@ npm run build
 
 `npm run build` runs the static export through a CSP hash pipeline: double `next build`, hash every inline `<script>` in `out/`, check same-machine determinism, and **diff-check** against committed `.csp/csp-script-hashes.json` (fail-on-drift; never silently overwrites). `vercel.ts` and the engine vendored copy read that committed file only.
 
-**The canonical build platform is Linux.** The CI **build** job runs on `ubuntu-latest`, which is also what Vercel builds on, so the committed manifest is always derived from the platform that serves it. Refresh the hashes on Linux (Node 24, no local `.env*`) with the helper script:
+**The canonical build platform is Linux on Node 24.** The CI **build** job runs on `ubuntu-latest` with `node-version: 24`, which is also what Vercel builds on, so the committed manifest is always derived from the platform that serves it. `package.json` pins `engines.node` to `24.x` and `scripts/build-with-csp.mjs` refuses any other major with an explicit message (Node 26 chunks the RSC stream differently and adds inline `self.__next_f.push` scripts, which would otherwise look like manifest drift). Refresh the hashes on Linux (Node 24, no local `.env*`) with the helper script:
 
 ```bash
 docker run --rm -v "${PWD}:/app" -w /app node:24-bookworm bash /app/scripts/linux-csp-refresh.sh

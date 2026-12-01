@@ -59,6 +59,21 @@ function shouldUpdateManifest() {
 }
 
 async function main() {
+  // CSP hashes are canonical on Node 24 (CI and `engines`). Node 26 chunks the
+  // React RSC stream differently and emits extra inline `self.__next_f.push`
+  // scripts, which changes the hash set without changing the source. Fail with
+  // the real cause instead of a misleading "CSP drift" against the committed file.
+  const canonicalNodeMajor = 24;
+  const nodeMajor = Number.parseInt(process.versions.node.split(".")[0], 10);
+  if (nodeMajor !== canonicalNodeMajor) {
+    throw new Error(
+      `Unsupported Node major ${nodeMajor} (${process.versions.node}) for CSP hashing; ` +
+        `the canonical runtime is Node ${canonicalNodeMajor}.x (package.json engines, CI and Vercel). ` +
+        `Node ${nodeMajor} emits extra inline RSC-flight scripts, so a manifest built here would ` +
+        `fail on the canonical runtime. Pin Node ${canonicalNodeMajor}.x instead of regenerating the manifest.`,
+    );
+  }
+
   await mkdir(paths.hashDirectory, { recursive: true });
 
   await runNextBuild();
