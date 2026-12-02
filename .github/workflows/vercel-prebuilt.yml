@@ -308,19 +308,25 @@ jobs:
           set -o pipefail
           "$VERCEL_CLI_BIN" pull --yes --environment=preview --token="$VERCEL_TOKEN"
 
-      # `vercel build` is used only to produce `.vercel/output/config.json` from
-      # `vercel.ts` (framework: null, outputDirectory: out). Its static tree is
-      # discarded in the next step, so a Preview env variable or a
-      # nondeterministic asset cannot change what is deployed.
+      # `vercel build` is used only to produce `.vercel/output/config.json` and
+      # `builds.json` from `vercel.ts` (framework: null, outputDirectory: out).
+      # Its static tree is discarded in the next step, so a Preview env variable
+      # or a nondeterministic asset cannot change what is deployed.
+      #
+      # The pulled env file is removed first: the committed CSP manifest is the
+      # one a clean build produces, and letting the Preview environment into this
+      # build would only make it drift (and fail the CSP gate) before we discard
+      # the result anyway. The token is withheld from this step: the build runs
+      # from the already-pulled `.vercel/project.json`.
       - name: Produce the Vercel output config
         if: steps.credentials.outputs.configured == 'true'
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID || secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID || secrets.VERCEL_PROJECT_ID }}
         run: |
           set -o pipefail
-          "$VERCEL_CLI_BIN" build --token="$VERCEL_TOKEN"
+          rm -f .vercel/.env.preview.local .vercel/.env.preview.local.*
+          env -u VERCEL_TOKEN "$VERCEL_CLI_BIN" build --yes
 
       # The deployment is the packaged tree, so prove the packaged tree is the
       # bytes whose hashes were checked. This replaces the source-built static
@@ -351,14 +357,26 @@ jobs:
           echo "Deployable static tree is byte-identical to the hash-checked artifact ($(wc -l < "$RUNNER_TEMP/deployed.sha256" | tr -d ' ') files)."
 
       # `vercel deploy --prebuilt` uploads the whole `.vercel/output/`, not just
-      # `static/`, so assert the rest of the tree is exactly the config we expect
-      # (no server functions, no symlinks) and that the config's CSP header is the
-      # one derived from the committed manifest.
+      # `static/`, so assert the rest of the tree is exactly what the CLI wrote
+      # (`config.json`, `builds.json`) plus our static tree - no server functions,
+      # no symlinks - and that the config's CSP header is the one derived from the
+      # committed manifest.
       - name: Prove the rest of the output tree and its CSP header
         if: steps.credentials.outputs.configured == 'true'
         run: |
           set -euo pipefail
-          unexpected="$(find .vercel/output -mindepth 1 -maxdepth 1 -not -name config.json -not -name static -print)"
+          for required in config.json builds.json; do
+            if [ ! -f ".vercel/output/${required}" ]; then
+              echo "::error::.vercel/output/${required} is missing; refusing to deploy."
+              exit 1
+            fi
+          done
+          if [ ! -d .vercel/output/static ]; then
+            echo "::error::.vercel/output/static is missing; refusing to deploy."
+            exit 1
+          fi
+          unexpected="$(find .vercel/output -mindepth 1 -maxdepth 1 \
+            -not -name config.json -not -name builds.json -not -name static -print)"
           if [ -n "$unexpected" ]; then
             echo "::error::Unexpected entries in .vercel/output: ${unexpected}"
             exit 1
@@ -369,29 +387,50 @@ jobs:
             exit 1
           fi
           # `vercel build` loaded the pulled Preview environment, so mirror it here
-          # before recomputing the expected header.
-          set -a
-          if [ -f .vercel/.env.preview.local ]; then . ./.vercel/.env.preview.local; fi
-          set +a
+          # before recomputing the expected header. Parsed with `parseEnv`, never
+          # shell-sourced: a `$` or `$(...)` in any project variable must not run.
           node --input-type=module -e '
             import fs from "node:fs";
+            import { parseEnv } from "node:util";
             import {
               buildVercelCsp,
               loadCommittedUnionSync,
               apiOriginFromEnv,
               scriptSrcHasUnsafeInline,
             } from "./scripts/csp-lib.mjs";
-            const cfg = JSON.parse(fs.readFileSync(".vercel/output/config.json", "utf8"));
-            const routes = Array.isArray(cfg.routes) ? cfg.routes : [];
-            const entry = routes
-              .flatMap((r) => Object.entries(r.headers ?? {}))
-              .find(([k]) => k.toLowerCase() === "content-security-policy");
-            if (!entry) {
-              console.error("::error::config.json carries no Content-Security-Policy header.");
+
+            const builds = JSON.parse(fs.readFileSync(".vercel/output/builds.json", "utf8"));
+            const buildsTarget = builds?.target ?? "preview";
+            if (buildsTarget === "production") {
+              console.error("::error::builds.json targets production; this pipeline is preview-only.");
               process.exit(1);
             }
-            const csp = entry[1];
-            const expected = buildVercelCsp(loadCommittedUnionSync(), apiOriginFromEnv());
+            if (builds?.error) {
+              console.error(`::error::builds.json records an error: ${JSON.stringify(builds.error)}`);
+              process.exit(1);
+            }
+
+            const cfg = JSON.parse(fs.readFileSync(".vercel/output/config.json", "utf8"));
+            const routes = Array.isArray(cfg.routes) ? cfg.routes : [];
+            const matches = routes.flatMap((route) =>
+              Object.entries(route.headers ?? {})
+                .filter(([k]) => k.toLowerCase() === "content-security-policy")
+                .map(([, value]) => ({ route, value })),
+            );
+            if (matches.length !== 1) {
+              console.error(
+                `::error::expected exactly one Content-Security-Policy header, found ${matches.length}.`,
+              );
+              process.exit(1);
+            }
+            const [{ route, value: csp }] = matches;
+
+            const envFile = ".vercel/.env.preview.local";
+            const pulled = fs.existsSync(envFile) ? parseEnv(fs.readFileSync(envFile, "utf8")) : {};
+            const expected = buildVercelCsp(
+              loadCommittedUnionSync(),
+              apiOriginFromEnv({ ...process.env, ...pulled }),
+            );
             if (csp !== expected) {
               console.error("::error::config.json CSP header differs from the committed manifest.");
               console.error(`expected: ${expected}`);
@@ -402,7 +441,20 @@ jobs:
               console.error("::error::script-src allows unsafe-inline.");
               process.exit(1);
             }
-            console.log("config.json CSP header matches the committed union; script-src has no unsafe-inline.");
+            if (route.continue !== true || typeof route.src !== "string") {
+              console.error("::error::the CSP route is not a continuing catch-all; HTML routes could ship without it.");
+              process.exit(1);
+            }
+            const re = new RegExp(route.src);
+            for (const probe of ["/", "/changes", "/docs"]) {
+              if (!re.test(probe)) {
+                console.error(`::error::the CSP route ${route.src} does not match ${probe}.`);
+                process.exit(1);
+              }
+            }
+            console.log(
+              `config.json CSP matches the committed union on a catch-all route (${route.src}); no unsafe-inline.`,
+            );
           '
 
       - name: Deploy the prebuilt output as a Preview
@@ -424,7 +476,7 @@ jobs:
             echo "::error::vercel deploy --prebuilt failed."
             exit 1
           }
-          URL="$(printf '%s\n' "$OUTPUT" | grep -E '^https://' | tail -n 1)"
+          URL="$(printf '%s\n' "$OUTPUT" | grep -E '^https://' | tail -n 1 || true)"
           if [ -z "$URL" ]; then
             cat "$RUNNER_TEMP/deploy.err"
             echo "::error::vercel deploy --prebuilt returned no https deployment URL."
