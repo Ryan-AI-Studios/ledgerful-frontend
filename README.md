@@ -48,6 +48,27 @@ node scripts/csp-parity.mjs emit --label ubuntu --out .csp-parity/ubuntu
 node scripts/csp-parity.mjs compare --a .csp-parity/ubuntu --b .csp-parity/windows --canonical a
 ```
 
+## Deploy (prebuilt, preview-only)
+
+The dashboard is deployed as a **prebuilt artifact**: CI builds the static export once, checks its CSP hashes, and ships those exact bytes. Vercel does not compile the sources.
+
+[`.github/workflows/vercel-prebuilt.yml`](.github/workflows/vercel-prebuilt.yml) runs on every pull request, every push to `main`, and on manual dispatch:
+
+1. **`build-and-hash-check`** (always) runs `npm ci` + `npm run build` on `ubuntu-latest` with Node 24 - the canonical platform - so the CSP gate above is the one that decides. It then re-asserts the printed `CSP manifest matches committed file (N unique hashes, M routes)` line against the counts in `.csp/csp-script-hashes.json` (whole-line match, both counts non-zero, so a zero-route build cannot pass), and uploads `out/` with a hash receipt (SHA-256 of the committed manifest, of every file, and a tree digest).
+2. **`deploy-preview`** (`main` only) downloads that artifact and re-verifies **all** of the receipt's bindings - every file digest, the tree digest, the committed-manifest digest and the head SHA. It uses `vercel pull --environment=preview` + `vercel build` only to obtain `.vercel/output/config.json` and `builds.json`, then **replaces** `.vercel/output/static` with the verified `out/` tree and re-diffs the digests. The deployment is therefore the hash-checked bytes; a Preview environment variable or a nondeterministic asset cannot change what ships. It refuses server functions and symlinks, requires `builds.json` to be non-production, and re-derives the CSP header from the committed manifest to compare it byte-for-byte, including that the header sits on a continuing catch-all route.
+
+   The CLI is installed from a committed lockfile (`.github/vercel-cli/`) in a step with no credentials, and the `vercel build` step runs with `VERCEL_TOKEN` explicitly unset - the token is only present for `vercel pull` and `vercel deploy --prebuilt`. The pulled Preview env file is deleted before that build so the build cannot drift from the committed manifest; the CSP check then reads that same clean environment (any such file is parsed with `parseEnv`, never shell-sourced).
+
+**Preview only.** The workflow never passes a production flag, never assigns a domain or alias, and never changes project settings. Production deployment requires separate owner authority; do not add a production flag to this pipeline to finish a release.
+
+**Two owner steps, both without touching this file.** In the repository's protected `vercel-frontend` environment, add `VERCEL_TOKEN` together with `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`; and set the repository variable **`VERCEL_PREBUILT_ENABLED=true`**. The job is gated on that variable, so until it is set `deploy-preview` never enters the environment at all - no run waits for a review and no empty deployment is recorded. With the variable set but a credential missing, the job warns once and skips every deploy step rather than failing.
+
+`--archive=tgz` is not optional. Without it Vercel uploads each file individually and a real package exceeds the **5000-files-per-project-per-day** cap, which returns `Too many requests - try again in 24 hours (more than 5000, code: "api-upload-free")` and locks the project for 24 hours; retrying without the flag just fails again.
+
+The environment is configured with a required reviewer and a `main`-only branch policy. Note that GitHub does not enforce environment required reviewers on this private tier (see [docs/AI-CODE-REVIEW-PROTOCOL.md](docs/AI-CODE-REVIEW-PROTOCOL.md#risk-accepted-enforcement-gap-private-repo-window)); the branch policy and the job gate are what actually hold today.
+
+**Turn Vercel source builds off only after this pipeline's first green run.** The Git integration is deliberately left enabled until then, so the project keeps a working build path. Once a run has built, hash-checked and preview-deployed successfully, disable the project's Git-driven source builds. Do not disable them in the same change that introduces this pipeline.
+
 ## Change evidence
 
 Open **View evidence** on a committed row in **Changes** to see the exact Git pair served by your local daemon. Choose a compatible first-parent baseline to see differences in resolved call counts. **Verification** shows the recorded selection and command outcomes for the revision when available. Demo data and older daemons retain the ordinary Changes list.
