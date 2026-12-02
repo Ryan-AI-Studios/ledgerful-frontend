@@ -386,9 +386,11 @@ jobs:
             echo "::error::Symlinks in .vercel/output would be uploaded unchecked: ${symlinks}"
             exit 1
           fi
-          # `vercel build` loaded the pulled Preview environment, so mirror it here
-          # before recomputing the expected header. Parsed with `parseEnv`, never
-          # shell-sourced: a `$` or `$(...)` in any project variable must not run.
+          # The pulled env file was removed before `vercel build`, so the recomputed
+          # header sees the same clean environment the build and the committed
+          # manifest were produced from. It is still read with `parseEnv` rather
+          # than shell-sourced, so a `$` or `$(...)` in a project variable can
+          # never execute, and an absent file simply falls back to `{}`.
           node --input-type=module -e '
             import fs from "node:fs";
             import { parseEnv } from "node:util";
