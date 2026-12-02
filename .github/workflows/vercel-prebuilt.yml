@@ -10,17 +10,24 @@ name: Vercel Prebuilt
 # `.csp/csp-script-hashes.json`, coverage, `csp:check`); the next step re-asserts
 # the CSP line it printed against that manifest and records a hash receipt.
 #
-# `deploy-preview` packages that artifact with `vercel build`, proves the
-# packaged static tree is byte-identical to the hash-checked artifact, and
-# uploads it with `vercel deploy --prebuilt`.
+# `deploy-preview` downloads that artifact, re-verifies every digest and the
+# receipt's bindings, uses `vercel build` only to produce `.vercel/output/config.json`,
+# then **replaces** `.vercel/output/static` with the verified `out/` tree. The
+# deployment is therefore the hash-checked bytes, not a second source build:
+# a Preview-environment variable or a nondeterministic asset can no longer
+# change what ships. The CSP header in `config.json` is re-derived from the
+# committed manifest and compared byte-for-byte.
 #
 # PREVIEW ONLY. This file must never gain a production deploy flag, a domain
-# assignment, or an alias operation — Production needs separate owner authority.
+# assignment, or an alias operation - Production needs separate owner authority.
 # Vercel's Git integration stays enabled until the owner records a green run of
 # this pipeline (README, "Deploy (prebuilt, preview-only)").
 #
-# `deploy-preview` is skipped when the protected `vercel-frontend` environment
-# has no Vercel credentials, so an unprovisioned secret never turns CI red.
+# `deploy-preview` is skipped unless the repository variable
+# `VERCEL_PREBUILT_ENABLED` is `true` **and** the protected `vercel-frontend`
+# environment has credentials. Gating the job itself (not just its steps) means
+# an unprovisioned repository never waits on an environment review and never
+# records a deployment for a run that deployed nothing.
 
 permissions:
   contents: read
@@ -31,22 +38,23 @@ on:
     branches: [main]
   workflow_dispatch:
 
-concurrency:
-  # One preview deploy per ref. Pull-request runs supersede each other; a push to
-  # main never cancels an in-flight deploy of an earlier commit.
-  group: vercel-prebuilt-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   build-artifact:
     name: build-and-hash-check
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    # Concurrency lives on the job, not the workflow: a `main` run waiting on an
+    # environment review must never block the build of a newer commit.
+    concurrency:
+      group: vercel-prebuilt-build-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - name: Checkout repository
-        # actions/checkout v7.0.0 -> 9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        # actions/checkout v7.0.1 -> 3d3c42e5aac5ba805825da76410c181273ba90b1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         # actions/setup-node v7.1.0 -> 949feb2413d6458794dcd2491c4babbbce0c15c1
@@ -68,20 +76,22 @@ jobs:
 
       # The build already proved the manifest matches; this step pins the printed
       # evidence to the committed file's own counts, so a build that somehow took
-      # a refresh path cannot pass silently.
+      # a refresh path cannot pass silently. The pattern is anchored to the whole
+      # line and both counts must be non-zero: a zero-route build cannot satisfy
+      # `0 == 0`.
       - name: Assert the CSP line matches .csp/csp-script-hashes.json
         run: |
           set -euo pipefail
-          CSP_LINE="$(grep -F 'CSP manifest matches committed file (' "$RUNNER_TEMP/build.log" | tail -n 1)"
+          CSP_LINE="$(grep -E '^CSP manifest matches committed file \([0-9]+ unique hashes, [0-9]+ routes\)\.?$' "$RUNNER_TEMP/build.log" | tail -n 1 || true)"
           if [ -z "$CSP_LINE" ]; then
-            echo "::error::The build never printed the CSP manifest match line."
+            echo "::error::The build never printed an anchored 'CSP manifest matches committed file (...)' line."
             exit 1
           fi
           echo "$CSP_LINE"
           node -e '
             const fs = require("node:fs");
             const line = process.argv[1];
-            const match = line.match(/CSP manifest matches committed file \((\d+) unique hashes, (\d+) routes\)/);
+            const match = line.match(/^CSP manifest matches committed file \((\d+) unique hashes, (\d+) routes\)\.?$/);
             if (!match) {
               console.error(`::error::Unparsable CSP line: ${line}`);
               process.exit(1);
@@ -90,6 +100,12 @@ jobs:
             const committed = JSON.parse(fs.readFileSync(".csp/csp-script-hashes.json", "utf8"));
             const committedUnion = (committed.union ?? []).length;
             const committedRoutes = Object.keys(committed.routes ?? {}).length;
+            if (committedUnion <= 0 || committedRoutes <= 0) {
+              console.error(
+                `::error::The committed manifest is empty (${committedUnion} hashes / ${committedRoutes} routes); refusing to treat that as a pass.`,
+              );
+              process.exit(1);
+            }
             if (Number(union) !== committedUnion || Number(routes) !== committedRoutes) {
               console.error(
                 `::error::CSP line reports ${union} hashes / ${routes} routes but the committed ` +
@@ -115,9 +131,15 @@ jobs:
           cp "$RUNNER_TEMP/build.log" prebuilt-artifact/build.log
           # Per-file digests with paths relative to the export root, so the receipt
           # verifies the artifact on the other side of the job boundary.
-          ( cd prebuilt-artifact/out && find . -type f -print0 | sort -z | xargs -0 sha256sum ) \
+          # `LC_ALL=C` keeps the order stable across runners; `-r` stops an empty
+          # directory from hashing stdin and looking like one file.
+          ( cd prebuilt-artifact/out && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum ) \
             > prebuilt-artifact/out.sha256
           OUT_FILES="$(wc -l < prebuilt-artifact/out.sha256 | tr -d ' ')"
+          if [ "${OUT_FILES:-0}" -le 0 ]; then
+            echo "::error::The export produced no files; refusing to record an empty artifact."
+            exit 1
+          fi
           OUT_TREE_SHA256="$(sha256sum prebuilt-artifact/out.sha256 | cut -d' ' -f1)"
           MANIFEST_SHA256="$(sha256sum .csp/csp-script-hashes.json | cut -d' ' -f1)"
           {
@@ -154,24 +176,36 @@ jobs:
   deploy-preview:
     name: deploy-preview
     needs: build-artifact
-    # Deploy only the artifact this run built, only from `main`, and only as a
-    # Preview. The environment's branch policy is `main` as well, so a manual
-    # dispatch from any other ref skips instead of failing.
-    if: needs.build-artifact.result == 'success' && github.ref == 'refs/heads/main'
+    # Deploy only the artifact this run built, only from `main`, and only when
+    # the owner has switched the pipeline on. Gating the JOB (not the steps)
+    # keeps an unprovisioned repository out of `environment: vercel-frontend`
+    # entirely, so no run waits on a review for a deploy that cannot happen.
+    if: >-
+      needs.build-artifact.result == 'success' &&
+      github.ref == 'refs/heads/main' &&
+      vars.VERCEL_PREBUILT_ENABLED == 'true'
     runs-on: ubuntu-latest
+    concurrency:
+      group: vercel-prebuilt-deploy-${{ github.ref }}
+      cancel-in-progress: false
     environment:
       name: vercel-frontend
       # Points at the run that produced (and receipts) this deployment.
       url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     permissions:
       contents: read
+    outputs:
+      preview_url: ${{ steps.deploy.outputs.url }}
     env:
-      # Pinned CLI; bump deliberately, never `latest` at run time.
+      # Pinned CLI. Installed from a committed lockfile below - never resolved
+      # as `npx --yes vercel@x` at run time, because that pulls an unlocked
+      # transitive tree while VERCEL_TOKEN is in the environment.
       VERCEL_CLI_VERSION: "68.2.0"
+      VERCEL_CLI_BIN: .github/vercel-cli/node_modules/.bin/vercel
     steps:
-      # Reads the environment's secrets. Emits exactly one line naming anything
+      # Reads the environment's credentials. Emits exactly one line naming anything
       # missing and leaves the job green: provisioning is the owner's step, and an
-      # absent credential must not fail a PR or a main push.
+      # absent credential must not fail a run.
       - name: Check Vercel credentials
         id: credentials
         env:
@@ -194,8 +228,10 @@ jobs:
 
       - name: Checkout repository
         if: steps.credentials.outputs.configured == 'true'
-        # actions/checkout v7.0.0 -> 9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        # actions/checkout v7.0.1 -> 3d3c42e5aac5ba805825da76410c181273ba90b1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         if: steps.credentials.outputs.configured == 'true'
@@ -213,6 +249,8 @@ jobs:
           name: frontend-prebuilt
           path: prebuilt
 
+      # Digest-verify the tree AND bind the receipt to this checkout: the tree
+      # digest, the committed manifest digest and the head SHA must all agree.
       - name: Verify the downloaded artifact against its receipt
         if: steps.credentials.outputs.configured == 'true'
         run: |
@@ -220,13 +258,45 @@ jobs:
           echo "Receipt from the build job:"
           cat prebuilt/hash-receipt.txt
           ( cd prebuilt/out && sha256sum --quiet -c ../out.sha256 )
+
           RECEIPT_FILES="$(awk -F= '$1 == "export_files" { print $2 }' prebuilt/hash-receipt.txt)"
           ACTUAL_FILES="$(find prebuilt/out -type f | wc -l | tr -d ' ')"
           if [ "$RECEIPT_FILES" != "$ACTUAL_FILES" ]; then
             echo "::error::Artifact has ${ACTUAL_FILES} files but its receipt recorded ${RECEIPT_FILES}."
             exit 1
           fi
-          echo "Artifact verified: ${ACTUAL_FILES} files match the receipt's digests."
+
+          RECEIPT_TREE="$(awk -F= '$1 == "export_tree_sha256" { print $2 }' prebuilt/hash-receipt.txt)"
+          ACTUAL_TREE="$(sha256sum prebuilt/out.sha256 | cut -d' ' -f1)"
+          if [ "$RECEIPT_TREE" != "$ACTUAL_TREE" ]; then
+            echo "::error::Artifact tree digest ${ACTUAL_TREE} does not match the receipt's ${RECEIPT_TREE}."
+            exit 1
+          fi
+
+          RECEIPT_MANIFEST="$(awk -F= '$1 == "csp_manifest_sha256" { print $2 }' prebuilt/hash-receipt.txt)"
+          ACTUAL_MANIFEST="$(sha256sum .csp/csp-script-hashes.json | cut -d' ' -f1)"
+          if [ "$RECEIPT_MANIFEST" != "$ACTUAL_MANIFEST" ]; then
+            echo "::error::Committed CSP manifest ${ACTUAL_MANIFEST} does not match the receipt's ${RECEIPT_MANIFEST}."
+            exit 1
+          fi
+
+          RECEIPT_HEAD="$(awk -F= '$1 == "head_sha" { print $2 }' prebuilt/hash-receipt.txt)"
+          ACTUAL_HEAD="$(git rev-parse HEAD)"
+          if [ "$RECEIPT_HEAD" != "$ACTUAL_HEAD" ]; then
+            echo "::error::Artifact was built from ${RECEIPT_HEAD} but this checkout is ${ACTUAL_HEAD}."
+            exit 1
+          fi
+
+          echo "Artifact verified: ${ACTUAL_FILES} files, tree ${ACTUAL_TREE}, manifest ${ACTUAL_MANIFEST}, head ${ACTUAL_HEAD}."
+
+      # No VERCEL_TOKEN in this step's environment: the CLI is installed from the
+      # committed lockfile before any credential is exposed.
+      - name: Install the pinned Vercel CLI from its lockfile
+        if: steps.credentials.outputs.configured == 'true'
+        run: |
+          set -o pipefail
+          npm ci --prefix .github/vercel-cli --ignore-scripts --no-audit --no-fund
+          "$VERCEL_CLI_BIN" --version
 
       - name: Pull the Preview project settings
         if: steps.credentials.outputs.configured == 'true'
@@ -236,9 +306,13 @@ jobs:
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID || secrets.VERCEL_PROJECT_ID }}
         run: |
           set -o pipefail
-          npx --yes "vercel@${VERCEL_CLI_VERSION}" pull --yes --environment=preview --token="$VERCEL_TOKEN"
+          "$VERCEL_CLI_BIN" pull --yes --environment=preview --token="$VERCEL_TOKEN"
 
-      - name: Package the artifact with vercel build
+      # `vercel build` is used only to produce `.vercel/output/config.json` from
+      # `vercel.ts` (framework: null, outputDirectory: out). Its static tree is
+      # discarded in the next step, so a Preview env variable or a
+      # nondeterministic asset cannot change what is deployed.
+      - name: Produce the Vercel output config
         if: steps.credentials.outputs.configured == 'true'
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -246,32 +320,90 @@ jobs:
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID || secrets.VERCEL_PROJECT_ID }}
         run: |
           set -o pipefail
-          npx --yes "vercel@${VERCEL_CLI_VERSION}" build --token="$VERCEL_TOKEN"
+          "$VERCEL_CLI_BIN" build --token="$VERCEL_TOKEN"
 
       # The deployment is the packaged tree, so prove the packaged tree is the
-      # bytes whose hashes were checked. `vercel build` also runs the repo build
-      # command, which keeps its own fail-closed CSP diff; this comparison is what
-      # makes "deploy the exact artifact" checkable rather than asserted.
-      - name: Prove the packaged tree equals the hash-checked artifact
+      # bytes whose hashes were checked. This replaces the source-built static
+      # tree with the verified artifact; the digest comparison afterwards is the
+      # invariant that makes "deploy the exact artifact" checkable.
+      - name: Install the verified artifact as the deployable static tree
         if: steps.credentials.outputs.configured == 'true'
         run: |
           set -euo pipefail
-          if [ ! -d .vercel/output/static ]; then
-            echo "::error::vercel build produced no .vercel/output/static directory."
-            exit 1
-          fi
           if [ ! -f .vercel/output/config.json ]; then
             echo "::error::vercel build produced no .vercel/output/config.json."
             exit 1
           fi
-          ( cd .vercel/output/static && find . -type f -print0 | sort -z | xargs -0 sha256sum ) \
-            > "$RUNNER_TEMP/packaged.sha256"
-          if ! diff -u prebuilt/out.sha256 "$RUNNER_TEMP/packaged.sha256"; then
-            echo "::error::The packaged static tree differs from the hash-checked artifact; refusing to deploy."
+          if [ ! -d prebuilt/out ]; then
+            echo "::error::The downloaded artifact has no out/ directory."
             exit 1
           fi
-          PACKAGED_TREE_SHA256="$(sha256sum "$RUNNER_TEMP/packaged.sha256" | cut -d' ' -f1)"
-          echo "Packaged tree matches the artifact (tree sha256 ${PACKAGED_TREE_SHA256})." | tee -a prebuilt/hash-receipt.txt
+          rm -rf .vercel/output/static
+          mkdir -p .vercel/output/static
+          cp -a prebuilt/out/. .vercel/output/static/
+
+          ( cd .vercel/output/static && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum ) \
+            > "$RUNNER_TEMP/deployed.sha256"
+          if ! diff -u prebuilt/out.sha256 "$RUNNER_TEMP/deployed.sha256"; then
+            echo "::error::The deployable tree differs from the hash-checked artifact; refusing to deploy."
+            exit 1
+          fi
+          echo "Deployable static tree is byte-identical to the hash-checked artifact ($(wc -l < "$RUNNER_TEMP/deployed.sha256" | tr -d ' ') files)."
+
+      # `vercel deploy --prebuilt` uploads the whole `.vercel/output/`, not just
+      # `static/`, so assert the rest of the tree is exactly the config we expect
+      # (no server functions, no symlinks) and that the config's CSP header is the
+      # one derived from the committed manifest.
+      - name: Prove the rest of the output tree and its CSP header
+        if: steps.credentials.outputs.configured == 'true'
+        run: |
+          set -euo pipefail
+          unexpected="$(find .vercel/output -mindepth 1 -maxdepth 1 -not -name config.json -not -name static -print)"
+          if [ -n "$unexpected" ]; then
+            echo "::error::Unexpected entries in .vercel/output: ${unexpected}"
+            exit 1
+          fi
+          symlinks="$(find .vercel/output -type l -print)"
+          if [ -n "$symlinks" ]; then
+            echo "::error::Symlinks in .vercel/output would be uploaded unchecked: ${symlinks}"
+            exit 1
+          fi
+          # `vercel build` loaded the pulled Preview environment, so mirror it here
+          # before recomputing the expected header.
+          set -a
+          if [ -f .vercel/.env.preview.local ]; then . ./.vercel/.env.preview.local; fi
+          set +a
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import {
+              buildVercelCsp,
+              loadCommittedUnionSync,
+              apiOriginFromEnv,
+              scriptSrcHasUnsafeInline,
+            } from "./scripts/csp-lib.mjs";
+            const cfg = JSON.parse(fs.readFileSync(".vercel/output/config.json", "utf8"));
+            const routes = Array.isArray(cfg.routes) ? cfg.routes : [];
+            const entry = routes
+              .flatMap((r) => Object.entries(r.headers ?? {}))
+              .find(([k]) => k.toLowerCase() === "content-security-policy");
+            if (!entry) {
+              console.error("::error::config.json carries no Content-Security-Policy header.");
+              process.exit(1);
+            }
+            const csp = entry[1];
+            const expected = buildVercelCsp(loadCommittedUnionSync(), apiOriginFromEnv());
+            if (csp !== expected) {
+              console.error("::error::config.json CSP header differs from the committed manifest.");
+              console.error(`expected: ${expected}`);
+              console.error(`actual:   ${csp}`);
+              process.exit(1);
+            }
+            if (scriptSrcHasUnsafeInline(csp)) {
+              console.error("::error::script-src allows unsafe-inline.");
+              process.exit(1);
+            }
+            console.log("config.json CSP header matches the committed union; script-src has no unsafe-inline.");
+          '
 
       - name: Deploy the prebuilt output as a Preview
         id: deploy
@@ -282,7 +414,12 @@ jobs:
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID || secrets.VERCEL_PROJECT_ID }}
         run: |
           set -o pipefail
-          OUTPUT="$(npx --yes "vercel@${VERCEL_CLI_VERSION}" deploy --prebuilt --yes --token="$VERCEL_TOKEN" 2>"$RUNNER_TEMP/deploy.err")" || {
+          # --archive=tgz: a per-file upload of a real package exceeds Vercel's
+          #   5000-files-per-project-per-day cap and locks the project out for
+          #   24 hours (`api-upload-free`). The tarball changes only the transfer.
+          # --target=preview: explicit; this command must never deploy Production.
+          OUTPUT="$("$VERCEL_CLI_BIN" deploy --prebuilt --yes --archive=tgz --target=preview \
+            --token="$VERCEL_TOKEN" 2>"$RUNNER_TEMP/deploy.err")" || {
             cat "$RUNNER_TEMP/deploy.err"
             echo "::error::vercel deploy --prebuilt failed."
             exit 1
@@ -296,25 +433,10 @@ jobs:
           echo "Preview deployment (no production alias, no domain change): $URL"
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           {
-            echo "preview_url=${URL}"
-            echo "production_alias_changed=false"
-            echo "domain_changed=false"
-          } >> prebuilt/hash-receipt.txt
-
-      - name: Upload the packaged output and deploy receipt
-        if: steps.credentials.outputs.configured == 'true'
-        # actions/upload-artifact v7.0.2 -> cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: frontend-prebuilt-deployment
-          path: |
-            .vercel/output/
-            prebuilt/hash-receipt.txt
-          retention-days: 7
-          include-hidden-files: true
-          if-no-files-found: error
-
-      - name: Report the skipped deploy
-        if: steps.credentials.outputs.configured != 'true'
-        run: |
-          echo "No Vercel deployment was attempted: this run produced and hash-checked the artifact only."
+            echo "### Prebuilt Preview"
+            echo ""
+            echo "- URL: ${URL}"
+            echo "- Artifact: $(awk -F= '$1 == "export_files" { print $2 }' prebuilt/hash-receipt.txt) files, tree $(awk -F= '$1 == "export_tree_sha256" { print $2 }' prebuilt/hash-receipt.txt)"
+            echo "- Head: $(git rev-parse HEAD)"
+            echo "- Production: not touched (separate owner authority required)"
+          } >> "$GITHUB_STEP_SUMMARY"
