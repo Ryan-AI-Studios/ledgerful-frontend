@@ -30,7 +30,9 @@ function riskColor(risk: UiRiskLevel) {
 
 export function HeroCard({ health, onExplain }: HeroCardProps) {
   const countsUnknown = health.countsKnown === false;
-  const scoreColor = riskColor(health.currentRisk);
+  const scoreColor = countsUnknown
+    ? "text-[var(--color-warning)]"
+    : riskColor(health.currentRisk);
   const deltaLabel =
     health.delta === null
       ? "delta unavailable"
@@ -51,7 +53,11 @@ export function HeroCard({ health, onExplain }: HeroCardProps) {
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") onExplain?.();
       }}
-      aria-label={`Project health: ${health.score} out of 100, UI-derived. Current risk ${health.currentRisk}. Click for breakdown.`}
+      aria-label={
+        countsUnknown
+          ? `Project health: unavailable, ledger counts unknown. Current risk ${health.currentRisk}. Click for breakdown.`
+          : `Project health: ${health.score} out of 100, UI-derived. Current risk ${health.currentRisk}. Click for breakdown.`
+      }
     >
       <div className="flex items-start justify-between gap-6">
         <div className="flex items-baseline gap-3 flex-wrap">
@@ -59,11 +65,13 @@ export function HeroCard({ health, onExplain }: HeroCardProps) {
             className={`text-[2.25rem] font-semibold leading-none tracking-[-0.022em] ${scoreColor}`}
             aria-hidden={true}
           >
-            {health.score}
+            {countsUnknown ? "\u2014" : health.score}
           </span>
-          <span className="text-[1.25rem] font-semibold text-[var(--color-text-muted)] tracking-[-0.01em]">
-            / 100
-          </span>
+          {!countsUnknown && (
+            <span className="text-[1.25rem] font-semibold text-[var(--color-text-muted)] tracking-[-0.01em]">
+              / 100
+            </span>
+          )}
           <span
             className="ml-1 px-1.5 py-0.5 rounded text-[0.625rem] font-semibold uppercase tracking-wider border border-[var(--color-border-muted)] text-[var(--color-text-muted)]"
             title="Score is computed in the UI from pending and drift counts"

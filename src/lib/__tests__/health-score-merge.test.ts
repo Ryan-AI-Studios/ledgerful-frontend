@@ -123,7 +123,29 @@ describe("countsKnown propagation", () => {
   });
 
   it("mergeHealthWithDaemonEvent refuses to read placeholder zeros as clean", () => {
-    const merged = mergeHealthWithDaemonEvent(baseHealth, unknownEvent);
+    // Start dirty: if the merge overwrote the counts or score with the event's
+    // placeholder zeros, these assertions would catch it.
+    const dirty: ProjectHealth = {
+      ...baseHealth,
+      pendingCount: 3,
+      driftCount: 2,
+      score: 65,
+      gateClean: false,
+    };
+    const merged = mergeHealthWithDaemonEvent(dirty, unknownEvent);
+    expect(merged.countsKnown).toBe(false);
+    expect(merged.gateClean).toBe(false);
+    expect(merged.pendingCount).toBe(3);
+    expect(merged.driftCount).toBe(2);
+    expect(merged.score).toBe(65);
+  });
+
+  it("mergeHealthWithDaemonEvent does not claim knowledge when the event omits the flag", () => {
+    const merged = mergeHealthWithDaemonEvent(
+      { ...baseHealth, countsKnown: false },
+      { ...event },
+    );
+    // `event` has no countsKnown; the known-false must survive.
     expect(merged.countsKnown).toBe(false);
     expect(merged.gateClean).toBe(false);
   });

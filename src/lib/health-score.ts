@@ -28,7 +28,11 @@ export function mergeHealthWithDaemonEvent(
   event: DaemonEvent | null | undefined,
 ): ProjectHealth {
   if (!event) return health;
-  if (event.countsKnown === false) {
+  // An event that omits the flag says nothing; it must not erase what the REST
+  // side already knew, and it must not claim knowledge on its own.
+  const countsKnown =
+    event.countsKnown !== undefined ? event.countsKnown : health.countsKnown;
+  if (countsKnown === false) {
     // Placeholder zeros are not a clean posture: keep the counts out of the score
     // and never claim the gate is clean.
     return { ...health, countsKnown: false, gateClean: false };
@@ -39,7 +43,7 @@ export function mergeHealthWithDaemonEvent(
     ...health,
     pendingCount,
     driftCount,
-    countsKnown: true,
+    ...(countsKnown !== undefined ? { countsKnown } : {}),
     score: computeUiHealthScore(pendingCount, driftCount),
     gateClean: pendingCount === 0 && driftCount === 0,
   };
