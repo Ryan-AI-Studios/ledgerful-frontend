@@ -366,7 +366,7 @@ export function parseDaemonEventData(data: string): DaemonEvent | null {
     return {
       pendingTransactions: o.pendingTransactions,
       unauditedDrift: o.unauditedDrift,
-      countsKnown: o.countsKnown !== false,
+      ...(typeof o.countsKnown === "boolean" ? { countsKnown: o.countsKnown } : {}),
       indexReady: o.indexReady,
       graphReady: o.graphReady,
     };

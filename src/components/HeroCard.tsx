@@ -29,6 +29,7 @@ function riskColor(risk: UiRiskLevel) {
 }
 
 export function HeroCard({ health, onExplain }: HeroCardProps) {
+  const countsUnknown = health.countsKnown === false;
   const scoreColor = riskColor(health.currentRisk);
   const deltaLabel =
     health.delta === null
@@ -90,23 +91,24 @@ export function HeroCard({ health, onExplain }: HeroCardProps) {
       </h1>
 
       <div className="mt-6 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-x-4 gap-y-6 sm:gap-6">
+        {/* Unknown counts must not render as a clean posture. */}
         <Indicator
           icon={ShieldCheck}
           label="Gate clean"
-          value={health.gateClean ? "Yes" : "No"}
-          tone={health.gateClean ? "success" : "warning"}
+          value={countsUnknown ? "Unknown" : health.gateClean ? "Yes" : "No"}
+          tone={countsUnknown || !health.gateClean ? "warning" : "success"}
         />
         <Indicator
           icon={AlertTriangle}
           label="Drift"
-          value={`${health.driftCount}`}
-          tone={health.driftCount > 0 ? "danger" : "success"}
+          value={countsUnknown ? "—" : `${health.driftCount}`}
+          tone={countsUnknown || health.driftCount > 0 ? "danger" : "success"}
         />
         <Indicator
           icon={GitPullRequest}
           label="Pending"
-          value={`${health.pendingCount}`}
-          tone={health.pendingCount > 0 ? "warning" : "success"}
+          value={countsUnknown ? "—" : `${health.pendingCount}`}
+          tone={countsUnknown || health.pendingCount > 0 ? "warning" : "success"}
         />
         <Indicator
           icon={CheckCircle2}

@@ -66,7 +66,7 @@ function buildChecks(data: StatusResponse): StatusCheck[] {
           : "ok",
       detail:
         data.countsKnown === false
-          ? "ledger unreadable · counts unknown"
+          ? "ledger counts unavailable"
           : `${data.pendingTransactions} pending · ${data.unauditedDrift} unaudited drift`,
     },
     {

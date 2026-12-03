@@ -119,7 +119,6 @@ describe("parseDaemonEventData", () => {
     ).toEqual({
       pendingTransactions: 1,
       unauditedDrift: 2,
-      countsKnown: true,
       indexReady: true,
       graphReady: false,
     });
@@ -141,13 +140,27 @@ describe("parseDaemonEventData", () => {
     expect(parsed?.unauditedDrift).toBe(0);
   });
 
-  it("treats a missing countsKnown as known for older daemons", () => {
+  it("leaves countsKnown unspecified when the daemon omits it", () => {
     const parsed = parseDaemonEventData(
       JSON.stringify({
         pendingTransactions: 3,
         unauditedDrift: 1,
         indexReady: true,
         graphReady: false,
+      }),
+    );
+    // Undefined, not `true`: an older daemon never said the counts were readable.
+    expect(parsed?.countsKnown).toBeUndefined();
+  });
+
+  it("keeps an explicit countsKnown of true", () => {
+    const parsed = parseDaemonEventData(
+      JSON.stringify({
+        pendingTransactions: 0,
+        unauditedDrift: 0,
+        countsKnown: true,
+        indexReady: true,
+        graphReady: true,
       }),
     );
     expect(parsed?.countsKnown).toBe(true);

@@ -87,3 +87,44 @@ describe("mergeStatusWithDaemonEvent", () => {
     expect(merged.completionModelReachable).toBe(false);
   });
 });
+
+describe("countsKnown propagation", () => {
+  const statusFixture: StatusResponse = {
+    indexReady: true,
+    graphReady: true,
+    pendingTransactions: 0,
+    unauditedDrift: 0,
+    embeddingModelReachable: true,
+    completionModelReachable: false,
+  };
+  const unknownEvent: DaemonEvent = {
+    pendingTransactions: 0,
+    unauditedDrift: 0,
+    countsKnown: false,
+    indexReady: true,
+    graphReady: true,
+  };
+
+  it("mergeStatusWithDaemonEvent carries an explicit false", () => {
+    const merged = mergeStatusWithDaemonEvent(
+      { ...statusFixture, countsKnown: true },
+      unknownEvent,
+    );
+    expect(merged.countsKnown).toBe(false);
+  });
+
+  it("mergeStatusWithDaemonEvent keeps a known false when the event omits the flag", () => {
+    const merged = mergeStatusWithDaemonEvent(
+      { ...statusFixture, countsKnown: false },
+      event,
+    );
+    // An older daemon says nothing; it must not erase what the REST side knew.
+    expect(merged.countsKnown).toBe(false);
+  });
+
+  it("mergeHealthWithDaemonEvent refuses to read placeholder zeros as clean", () => {
+    const merged = mergeHealthWithDaemonEvent(baseHealth, unknownEvent);
+    expect(merged.countsKnown).toBe(false);
+    expect(merged.gateClean).toBe(false);
+  });
+});

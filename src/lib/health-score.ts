@@ -28,12 +28,18 @@ export function mergeHealthWithDaemonEvent(
   event: DaemonEvent | null | undefined,
 ): ProjectHealth {
   if (!event) return health;
+  if (event.countsKnown === false) {
+    // Placeholder zeros are not a clean posture: keep the counts out of the score
+    // and never claim the gate is clean.
+    return { ...health, countsKnown: false, gateClean: false };
+  }
   const pendingCount = event.pendingTransactions;
   const driftCount = event.unauditedDrift;
   return {
     ...health,
     pendingCount,
     driftCount,
+    countsKnown: true,
     score: computeUiHealthScore(pendingCount, driftCount),
     gateClean: pendingCount === 0 && driftCount === 0,
   };
@@ -52,7 +58,7 @@ export function mergeStatusWithDaemonEvent(
     ...data,
     pendingTransactions: event.pendingTransactions,
     unauditedDrift: event.unauditedDrift,
-    countsKnown: event.countsKnown,
+    countsKnown: event.countsKnown !== undefined ? event.countsKnown : data.countsKnown,
     indexReady: event.indexReady,
     graphReady: event.graphReady,
   };
