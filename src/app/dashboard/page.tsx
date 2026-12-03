@@ -120,6 +120,7 @@ function DashboardContent({
     }
     if (!latestEvent) return;
     if (
+      latestEvent.countsKnown !== false &&
       latestEvent.pendingTransactions === 0 &&
       latestEvent.unauditedDrift === 0
     ) {
@@ -141,6 +142,7 @@ function DashboardContent({
   const emptyEventHealth = useMemo(() => {
     if (state.status !== "empty" || !latestEvent) return null;
     if (
+      latestEvent.countsKnown !== false &&
       latestEvent.pendingTransactions === 0 &&
       latestEvent.unauditedDrift === 0
     ) {

@@ -6,6 +6,11 @@ export type RiskLevel = "HIGH" | "MEDIUM" | "LOW" | "TRIVIAL";
 export type UiRiskLevel = RiskLevel | "UNKNOWN";
 
 export interface ProjectHealth {
+  /**
+   * False when the daemon event carried unknown counts, so `score`, `driftCount`
+   * and `pendingCount` are not a clean posture.
+   */
+  countsKnown?: boolean;
   score: number;
   /** Null when no historical baseline is available (never invent 0). */
   delta: number | null;
@@ -162,6 +167,11 @@ export interface SyncStatus {
 }
 
 export interface StatusResponse {
+  /**
+   * False when the counts came from a daemon event whose ledger could not be
+   * read, so `pendingTransactions` / `unauditedDrift` are placeholders.
+   */
+  countsKnown?: boolean;
   indexReady: boolean;
   graphReady: boolean;
   pendingTransactions: number;
@@ -177,6 +187,12 @@ export interface StatusResponse {
 export interface DaemonEvent {
   pendingTransactions: number;
   unauditedDrift: number;
+  /**
+   * False when the daemon could not open, stat or count `ledger.db`, so the two
+   * counts are placeholders rather than a clean result. Absent means the daemon
+   * did not say - older daemons reported zeros with no such signal at all.
+   */
+  countsKnown?: boolean;
   indexReady: boolean;
   graphReady: boolean;
 }

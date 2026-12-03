@@ -124,6 +124,62 @@ describe("parseDaemonEventData", () => {
     });
   });
 
+  it("marks counts as unknown when the daemon reports an unreadable ledger", () => {
+    const parsed = parseDaemonEventData(
+      JSON.stringify({
+        pendingTransactions: 0,
+        unauditedDrift: 0,
+        countsKnown: false,
+        indexReady: true,
+        graphReady: true,
+      }),
+    );
+    expect(parsed?.countsKnown).toBe(false);
+    // The placeholder zeros must not be mistaken for a clean ledger.
+    expect(parsed?.pendingTransactions).toBe(0);
+    expect(parsed?.unauditedDrift).toBe(0);
+  });
+
+  it("leaves countsKnown unspecified when the daemon omits it", () => {
+    const parsed = parseDaemonEventData(
+      JSON.stringify({
+        pendingTransactions: 3,
+        unauditedDrift: 1,
+        indexReady: true,
+        graphReady: false,
+      }),
+    );
+    // Undefined, not `true`: an older daemon never said the counts were readable.
+    expect(parsed?.countsKnown).toBeUndefined();
+  });
+
+  it("keeps an explicit countsKnown of true", () => {
+    const parsed = parseDaemonEventData(
+      JSON.stringify({
+        pendingTransactions: 0,
+        unauditedDrift: 0,
+        countsKnown: true,
+        indexReady: true,
+        graphReady: true,
+      }),
+    );
+    expect(parsed?.countsKnown).toBe(true);
+  });
+
+  it("rejects a non-boolean countsKnown", () => {
+    expect(
+      parseDaemonEventData(
+        JSON.stringify({
+          pendingTransactions: 0,
+          unauditedDrift: 0,
+          countsKnown: "no",
+          indexReady: true,
+          graphReady: true,
+        }),
+      ),
+    ).toBeNull();
+  });
+
   it("returns null on malformed JSON or missing fields", () => {
     expect(parseDaemonEventData("not-json")).toBeNull();
     expect(parseDaemonEventData("{}")).toBeNull();
