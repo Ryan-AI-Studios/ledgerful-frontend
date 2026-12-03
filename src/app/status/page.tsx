@@ -58,8 +58,16 @@ function buildChecks(data: StatusResponse): StatusCheck[] {
     },
     {
       name: "Ledger",
-      status: data.pendingTransactions > 0 || data.unauditedDrift > 0 ? "warning" : "ok",
-      detail: `${data.pendingTransactions} pending · ${data.unauditedDrift} unaudited drift`,
+      status:
+        data.countsKnown === false ||
+        data.pendingTransactions > 0 ||
+        data.unauditedDrift > 0
+          ? "warning"
+          : "ok",
+      detail:
+        data.countsKnown === false
+          ? "ledger unreadable · counts unknown"
+          : `${data.pendingTransactions} pending · ${data.unauditedDrift} unaudited drift`,
     },
     {
       name: "Embedding model",

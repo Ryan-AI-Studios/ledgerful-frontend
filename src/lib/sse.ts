@@ -360,9 +360,13 @@ export function parseDaemonEventData(data: string): DaemonEvent | null {
     ) {
       return null;
     }
+    if (o.countsKnown !== undefined && typeof o.countsKnown !== "boolean") {
+      return null;
+    }
     return {
       pendingTransactions: o.pendingTransactions,
       unauditedDrift: o.unauditedDrift,
+      countsKnown: o.countsKnown !== false,
       indexReady: o.indexReady,
       graphReady: o.graphReady,
     };

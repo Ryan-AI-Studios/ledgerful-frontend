@@ -52,6 +52,7 @@ export function mergeStatusWithDaemonEvent(
     ...data,
     pendingTransactions: event.pendingTransactions,
     unauditedDrift: event.unauditedDrift,
+    countsKnown: event.countsKnown,
     indexReady: event.indexReady,
     graphReady: event.graphReady,
   };

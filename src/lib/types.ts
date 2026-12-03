@@ -162,6 +162,11 @@ export interface SyncStatus {
 }
 
 export interface StatusResponse {
+  /**
+   * False when the counts came from a daemon event whose ledger could not be
+   * read, so `pendingTransactions` / `unauditedDrift` are placeholders.
+   */
+  countsKnown?: boolean;
   indexReady: boolean;
   graphReady: boolean;
   pendingTransactions: number;
@@ -177,6 +182,12 @@ export interface StatusResponse {
 export interface DaemonEvent {
   pendingTransactions: number;
   unauditedDrift: number;
+  /**
+   * False when the daemon could not open or count `ledger.db`, so the two counts
+   * are placeholders rather than a clean result. Absent means "known" because
+   * older daemons always reported real counts.
+   */
+  countsKnown?: boolean;
   indexReady: boolean;
   graphReady: boolean;
 }
