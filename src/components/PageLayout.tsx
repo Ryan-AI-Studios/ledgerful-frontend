@@ -3,6 +3,7 @@
 import { TopNav } from "./TopNav";
 import { Sidebar } from "./Sidebar";
 import { GlobalOfflineBanner } from "./GlobalOfflineBanner";
+import { DemoBanner } from "./DemoBanner";
 import { ReactNode, useState } from "react";
 import { usePathname } from "next/navigation";
 
@@ -33,6 +34,7 @@ export function PageLayout({ children, title }: PageLayoutProps) {
       <TopNav onToggleMenu={() => setIsSidebarOpen(!isSidebarOpen)} isOpen={isSidebarOpen} />
 
       <GlobalOfflineBanner />
+      <DemoBanner />
 
       <div className="flex flex-1 relative">
         <Sidebar isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />

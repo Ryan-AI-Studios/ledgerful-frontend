@@ -23,6 +23,8 @@ export type DaemonTransport = "sse" | "poll" | "idle";
 
 export interface DaemonStatusContextType {
   isDaemonOffline: boolean;
+  /** True when the open repository carries `.ledgerful/DEMO_MARKER`. */
+  isDemo: boolean;
   /** How status is observed: sse | poll | idle */
   transport: DaemonTransport;
   /** Latest `event: daemon` payload, when received over SSE. */
@@ -33,6 +35,7 @@ export interface DaemonStatusContextType {
 
 const DaemonStatusContext = createContext<DaemonStatusContextType>({
   isDaemonOffline: false,
+  isDemo: false,
   transport: "idle",
   latestEvent: null,
   sseState: null,
@@ -48,6 +51,7 @@ const RECONNECT_OFFLINE_AFTER_MS = 5_000;
 
 export function DaemonStatusProvider({ children }: { children: ReactNode }) {
   const [isDaemonOffline, setIsDaemonOffline] = useState(false);
+  const [isDemo, setIsDemo] = useState(false);
   const [transport, setTransport] = useState<DaemonTransport>("idle");
   const [latestEvent, setLatestEvent] = useState<DaemonEvent | null>(null);
   const [sseState, setSseState] = useState<SseTransportState | null>(null);
@@ -74,9 +78,12 @@ export function DaemonStatusProvider({ children }: { children: ReactNode }) {
 
     const runPollOnce = async () => {
       try {
-        // Connectivity-only: discard data/source; failures mean offline.
-        await fetchStatus();
-        if (!cancelled) setIsDaemonOffline(false);
+        // Connectivity probe; the payload is only used for the demo marker.
+        const status = await fetchStatus();
+        if (!cancelled) {
+          setIsDaemonOffline(false);
+          setIsDemo(Boolean(status?.data?.isDemo));
+        }
       } catch (err) {
         if (cancelled) return;
         if (isApiError(err) && (err.status === 401 || err.status === 403)) {
@@ -118,6 +125,15 @@ export function DaemonStatusProvider({ children }: { children: ReactNode }) {
         clearReconnectOfflineTimer();
       };
     }
+
+    // The SSE event deliberately omits the session-constant demo marker, so
+    // read it once from /api/status. A failure here must not affect liveness.
+    void Promise.resolve()
+      .then(() => fetchStatus())
+      .then((status) => {
+        if (!cancelled) setIsDemo(Boolean(status?.data?.isDemo));
+      })
+      .catch(() => {});
 
     // Live mode: exactly one SSE connection owned by this provider.
     // Initial transport/sseState stay at defaults ("idle"/null) until the
@@ -196,7 +212,7 @@ export function DaemonStatusProvider({ children }: { children: ReactNode }) {
 
   return (
     <DaemonStatusContext.Provider
-      value={{ isDaemonOffline, transport, latestEvent, sseState }}
+      value={{ isDaemonOffline, isDemo, transport, latestEvent, sseState }}
     >
       {children}
     </DaemonStatusContext.Provider>

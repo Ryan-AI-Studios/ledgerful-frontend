@@ -16,5 +16,6 @@ export async function fetchStatus(): Promise<StatusResponse> {
     unauditedDrift: data.unaudited_drift,
     embeddingModelReachable: data.embedding_model_reachable,
     completionModelReachable: data.completion_model_reachable,
+    isDemo: data.is_demo,
   };
 }
