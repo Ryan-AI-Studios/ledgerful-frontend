@@ -393,18 +393,33 @@ describe("DaemonStatusContext", () => {
   it("exposes isDemo from the poll payload after SSE fallback", async () => {
     setAuthToken("test-token");
     const cap = installConnectCapture();
-    fetchStatusMock.mockResolvedValue({
-      data: {
-        indexReady: true,
-        graphReady: true,
-        pendingTransactions: 0,
-        unauditedDrift: 0,
-        embeddingModelReachable: true,
-        completionModelReachable: true,
-        isDemo: true,
-      },
-      source: "live",
-    });
+    // First call is the mount-time one-shot read (not a demo repo); the poll
+    // after fallback is the one that must flip the field.
+    fetchStatusMock
+      .mockResolvedValueOnce({
+        data: {
+          indexReady: true,
+          graphReady: true,
+          pendingTransactions: 0,
+          unauditedDrift: 0,
+          embeddingModelReachable: true,
+          completionModelReachable: true,
+          isDemo: false,
+        },
+        source: "live",
+      })
+      .mockResolvedValue({
+        data: {
+          indexReady: true,
+          graphReady: true,
+          pendingTransactions: 0,
+          unauditedDrift: 0,
+          embeddingModelReachable: true,
+          completionModelReachable: true,
+          isDemo: true,
+        },
+        source: "live",
+      });
 
     const { DaemonStatusProvider, useDaemonStatusDetail } = await import(
       "../DaemonStatusContext"
@@ -420,6 +435,11 @@ describe("DaemonStatusContext", () => {
         <Probe />
       </DaemonStatusProvider>,
     );
+
+    await waitFor(() => {
+      expect(fetchStatusMock).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByTestId("demo").textContent).toBe("false");
 
     cap.emitState("fallback");
     await waitFor(() => {
