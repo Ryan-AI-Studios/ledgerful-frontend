@@ -19,7 +19,7 @@ describe("DemoBanner", () => {
     state.isDemo = true;
     render(<DemoBanner />);
 
-    const banner = screen.getByRole("status");
+    const banner = screen.getByRole("note");
     expect(banner).toHaveTextContent("Demo repository.");
     expect(banner).toHaveTextContent("ledgerful demo");
     expect(banner).toHaveTextContent("synthetic data");
@@ -30,10 +30,10 @@ describe("DemoBanner", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("defers to the offline banner while the daemon is unreachable", () => {
+  it("stays visible while the daemon is offline", () => {
     state.isDemo = true;
     state.isDaemonOffline = true;
-    const { container } = render(<DemoBanner />);
-    expect(container).toBeEmptyDOMElement();
+    render(<DemoBanner />);
+    expect(screen.getByRole("note")).toHaveTextContent("Demo repository.");
   });
 });

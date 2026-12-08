@@ -11,16 +11,19 @@ import { useDaemonStatusDetail } from "@/lib/DaemonStatusContext";
  * DEMO banner so synthetic repositories self-identify. The SSE status event
  * omits the constant, so `DaemonStatusContext` reads it once from the REST
  * status call.
+ *
+ * `role="note"` rather than a live region: the disclosure is static for the
+ * session and must stay visible if the daemon goes offline, without competing
+ * with the offline banner's polite status announcement.
  */
 export function DemoBanner() {
-  const { isDemo, isDaemonOffline } = useDaemonStatusDetail();
+  const { isDemo } = useDaemonStatusDetail();
 
-  if (!isDemo || isDaemonOffline) return null;
+  if (!isDemo) return null;
 
   return (
     <div
-      role="status"
-      aria-live="polite"
+      role="note"
       className="bg-[var(--color-warning-muted)]/10 border-y border-[var(--color-warning-muted)] px-4 py-2"
     >
       <div className="max-w-5xl mx-auto flex items-center gap-2 text-sm">
@@ -32,7 +35,7 @@ export function DemoBanner() {
           Demo repository.
         </span>
         <span className="text-[var(--color-text-secondary)]">
-          These changes and verification results are synthetic data created by{" "}
+          This repository was initialized with synthetic data by{" "}
           <code className="font-mono">ledgerful demo</code>.
         </span>
       </div>
