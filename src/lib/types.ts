@@ -172,6 +172,12 @@ export interface StatusResponse {
    * read, so `pendingTransactions` / `unauditedDrift` are placeholders.
    */
   countsKnown?: boolean;
+  /**
+   * True when the repository was created by `ledgerful demo` (a
+   * `.ledgerful/DEMO_MARKER` is present). The engine's status contract says the
+   * dashboard renders a DEMO banner so synthetic repositories self-identify.
+   */
+  isDemo?: boolean;
   indexReady: boolean;
   graphReady: boolean;
   pendingTransactions: number;
