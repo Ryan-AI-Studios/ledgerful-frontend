@@ -247,6 +247,12 @@ const attemptLabels = {
   "run-record-lost": "Canonical run record unavailable",
 } satisfies Record<Schema["AttemptStatus"], string>;
 
+const attemptKindLabels = {
+  executed: "Executed",
+  "dry-run": "Dry run",
+  refused: "Refused",
+} satisfies Record<Schema["AttemptKind"], string>;
+
 const stepLabels = {
   planned: "Planned",
   passed: "Recorded success",
@@ -343,6 +349,9 @@ function VerificationDetails({ verification }: Pick<EvidencePacket, "verificatio
                 <h4 className="font-semibold text-[var(--color-text-primary)]">{attemptLabels[attempt.state]}</h4>
                 <dl className={factsClass}>
                   <Fact label="Attempt ID"><code className={codeClass}>{attempt.attemptId}</code></Fact>
+                  {attempt.state === "run-record-lost" && (
+                    <Fact label="Attempt kind">{attemptKindLabels[attempt.attemptKind]}</Fact>
+                  )}
                   {attempt.runId != null && <Fact label="Run ID">{attempt.runId}</Fact>}
                   {attempt.observedFrom && (
                     <Fact label="Observation started"><time dateTime={attempt.observedFrom}>{attempt.observedFrom}</time></Fact>

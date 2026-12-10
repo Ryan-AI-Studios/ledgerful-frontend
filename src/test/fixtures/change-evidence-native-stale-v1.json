@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "repoScope": "f44bbe82-d87d-4602-ac31-95270ae35845",
+  "displayName": "fixture-stale",
+  "head": "4ec470cd00133e978dbbe91145208c09c77d8b42",
+  "base": "56b04d4ec5416a2844135c752e4950820bcf0932",
+  "baselineName": "parent",
+  "baselineDigest": "blake3:3eef362d5f90d875be25445ad38b6c2f501a6276053d2b4f3d27aecef85210bf",
+  "git": {
+    "status": "partial",
+    "files": [
+      {
+        "kind": "added",
+        "path": "src/add.rs",
+        "additions": null,
+        "deletions": null,
+        "isBinary": null
+      },
+      {
+        "kind": "modified",
+        "path": "src/calls.rs",
+        "additions": null,
+        "deletions": null,
+        "isBinary": null
+      },
+      {
+        "kind": "modified",
+        "path": "src/lib.rs",
+        "additions": null,
+        "deletions": null,
+        "isBinary": null
+      },
+      {
+        "kind": "deleted",
+        "path": "src/remove.rs",
+        "additions": null,
+        "deletions": null,
+        "isBinary": null
+      }
+    ]
+  },
+  "baselineCandidates": {
+    "status": "ready",
+    "items": [
+      {
+        "name": "parent",
+        "payloadDigest": "blake3:3eef362d5f90d875be25445ad38b6c2f501a6276053d2b4f3d27aecef85210bf",
+        "base": "56b04d4ec5416a2844135c752e4950820bcf0932",
+        "observedAt": "2026-11-24T11:35:43.716448700Z"
+      }
+    ],
+    "complete": true
+  },
+  "comparison": {
+    "status": "incomparable",
+    "baselineIdentity": {
+      "baselineSchema": 1,
+      "payloadKind": "fileDependencyEdges",
+      "scope": {
+        "kind": "repo"
+      },
+      "parserVersion": "1",
+      "edgeSources": [
+        "native"
+      ],
+      "ledgerfulVersion": "0.2.18 (19cdb2689d9f)",
+      "indexHeadHash": "56b04d4ec5416a2844135c752e4950820bcf0932",
+      "inputDigest": "blake3:8a2f2c196fbb40bebff68ff95483ff0e9529c27e64f95a6443458d81d5cbfcf0",
+      "inputCompleteness": {
+        "state": "COMPLETE",
+        "reasons": []
+      }
+    },
+    "incomparableReasons": [
+      "CURRENT_INCOMPLETE"
+    ],
+    "currentInputReasons": [
+      "CONTENT_DRIFT"
+    ],
+    "notes": []
+  },
+  "verification": {
+    "status": "not-recorded",
+    "reasonCode": "revision-not-captured"
+  }
+}

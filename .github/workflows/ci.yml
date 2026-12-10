@@ -93,13 +93,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build twice on Linux and compare byte-for-byte with the frozen baseline
+      - name: Build twice on Linux
         run: |
           node scripts/csp-parity.mjs emit --label ubuntu-run1 --out .csp-parity/ubuntu-run1
           node scripts/csp-parity.mjs emit --label ubuntu-run2 --out .csp-parity/ubuntu-run2
+
+      - name: Verify the candidate is repeatable before upload
+        run: |
           node scripts/csp-parity.mjs compare \
             --a .csp-parity/ubuntu-run1 \
             --b .csp-parity/ubuntu-run2 \
+            --baseline .csp-parity/ubuntu-run1/manifest.json \
             --canonical a
 
       - name: Upload canonical parity emission
@@ -115,6 +119,15 @@ jobs:
           # csp-parity-cross-platform.
           include-hidden-files: true
           if-no-files-found: error
+
+      # The candidate artifact remains available to diagnose baseline drift.
+      # The Windows consumer still requires this entire job to pass.
+      - name: Compare with the frozen baseline
+        run: |
+          node scripts/csp-parity.mjs compare \
+            --a .csp-parity/ubuntu-run1 \
+            --b .csp-parity/ubuntu-run2 \
+            --canonical a
 
   # Cross-platform byte equality (owner-required, not weakened here): a Windows
   # build must produce the same export bytes as the canonical Linux build, so a
