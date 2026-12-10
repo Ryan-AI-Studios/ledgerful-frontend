@@ -201,7 +201,7 @@ jobs:
       # as `npx --yes vercel@x` at run time, because that pulls an unlocked
       # transitive tree while VERCEL_TOKEN is in the environment.
       VERCEL_CLI_VERSION: "68.2.0"
-      VERCEL_CLI_BIN: .github/vercel-cli/node_modules/.bin/vercel
+      VERCEL_CLI_BIN: .github/vercel-cli/node_modules/@vercel/vc-native-linux-x64/bin/vercel
     steps:
       # Reads the environment's credentials. Emits exactly one line naming anything
       # missing and leaves the job green: provisioning is the owner's step, and an
