@@ -46,6 +46,8 @@ jobs:
   vercel-cli-audit:
     name: security/vercel-cli-audit
     runs-on: ubuntu-latest
+    env:
+      VERCEL_CLI_BIN: .github/vercel-cli/node_modules/@vercel/vc-native-linux-x64/bin/vercel
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -62,51 +64,66 @@ jobs:
       - name: Install the pinned CLI with scripts disabled
         run: npm ci --prefix .github/vercel-cli --ignore-scripts --no-audit --no-fund
 
-      - name: Verify the CLI fallback multipart parser
-        run: |
-          set -euo pipefail
-          # The native Linux CLI omits this optional JavaScript fallback.
-          # Install its exact lock in scratch for one credential-free check.
-          fixture="$(mktemp -d "$RUNNER_TEMP/vercel-multipart.XXXXXX")"
-          cp .github/vercel-cli/package.json .github/vercel-cli/package-lock.json "$fixture/"
-          cd "$fixture"
-          npm ci --os=freebsd --ignore-scripts --no-audit --no-fund
-          node --input-type=module <<'NODE'
-          import assert from "node:assert/strict";
-          import { createRequire } from "node:module";
-
-          const require = createRequire(import.meta.url);
-          const fallbackRequire = createRequire(require.resolve("@vercel/cli-support/package.json"));
-          const undici = fallbackRequire("undici");
-          const undiciRequire = createRequire(fallbackRequire.resolve("undici"));
-          assert.equal(undiciRequire("@fastify/busboy/package.json").version, "3.2.7");
-
-          const bytes = new Uint8Array([0, 42, 255]);
-          const form = new undici.FormData();
-          form.set("label", "Ledgerful");
-          form.set("attachment", new Blob([bytes], { type: "application/octet-stream" }), "sample.bin");
-
-          const request = new undici.Request("http://127.0.0.1", { method: "POST", body: form });
-          const parsed = await request.formData();
-          assert.equal(parsed.get("label"), "Ledgerful");
-
-          const attachment = parsed.get("attachment");
-          assert.equal(attachment?.name, "sample.bin");
-          assert.equal(attachment.type, "application/octet-stream");
-          assert.deepEqual(new Uint8Array(await attachment.arrayBuffer()), bytes);
-          console.log("Undici preserved the multipart text, file name, media type, and bytes.");
-          NODE
-
       - name: Validate the resolved CLI lockfile
         run: npm ls --prefix .github/vercel-cli --package-lock-only --all --json > /dev/null
 
       - name: Check the installed CLI version
         env:
           VERCEL_TELEMETRY_DISABLED: '1'
-        run: .github/vercel-cli/node_modules/.bin/vercel --version
+        run: |
+          set -euo pipefail
+          expected="$(node -p 'require("./.github/vercel-cli/package.json").dependencies["@vercel/vc-native-linux-x64"]')"
+          actual="$("$VERCEL_CLI_BIN" --version)"
+          if [[ "$actual" != "$expected" ]]; then
+            printf 'Expected Vercel CLI %s, got %s\n' "$expected" "$actual" >&2
+            exit 1
+          fi
 
-      # The locked fallback still has upstream findings. Keep their report
-      # visible alongside the required install and version checks.
+      - name: Verify native CLI static build output
+        run: |
+          set -euo pipefail
+          native="$PWD/$VERCEL_CLI_BIN"
+          fixture="$(mktemp -d "$RUNNER_TEMP/vercel-native.XXXXXX")"
+          project="$fixture/project"
+          global_config="$fixture/global-config"
+          mkdir -p "$project/public" "$project/.vercel" "$global_config"
+          printf '<!doctype html><title>Ledgerful native CLI fixture</title>\n' > "$project/public/index.html"
+          cat > "$project/.vercel/project.json" <<'JSON'
+          {
+            "projectId": "prj_ledgerful_fixture",
+            "orgId": "team_ledgerful_fixture",
+            "projectName": "ledgerful-fixture",
+            "settings": {
+              "framework": null,
+              "rootDirectory": null,
+              "installCommand": "",
+              "buildCommand": "",
+              "outputDirectory": "public"
+            }
+          }
+          JSON
+
+          # The local settings avoid pulling project configuration.
+          env -i PATH="$PATH" CI=1 VERCEL_TELEMETRY_DISABLED=1 \
+            XDG_CACHE_HOME="$fixture/cache" XDG_DATA_HOME="$fixture/data" \
+            "$native" --cwd "$project" --global-config "$global_config" \
+            --api http://127.0.0.1:9 build
+
+          output="$project/.vercel/output"
+          cmp "$project/public/index.html" "$output/static/index.html"
+          node --input-type=module - "$output" <<'NODE'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          import { join } from "node:path";
+
+          const output = process.argv[2];
+          const read = name => JSON.parse(readFileSync(join(output, name), "utf8"));
+          assert.equal(read("config.json").version, 3);
+          const builds = read("builds.json");
+          assert.ok(!Object.hasOwn(builds, "error"), "Expected a successful build receipt");
+          NODE
+
+      # npm audit covers the package lock, while the executable bundles its runtime.
       - name: Report CLI dependency audit findings
         continue-on-error: true
         run: npm audit --prefix .github/vercel-cli --audit-level=high
