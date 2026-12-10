@@ -7,8 +7,8 @@ import type { ChangeEntry, Project } from "@/lib/types";
 import { resetInMemoryToken, setAuthToken } from "@/lib/utils";
 import { ChangeEvidencePanel } from "../ChangeEvidencePanel";
 import legacySynthetic from "@/test/fixtures/change-evidence-legacy-command-only-synthetic.json";
+import nativeScip from "@/test/fixtures/change-evidence-native-scip-v1.json";
 import nativeStale from "@/test/fixtures/change-evidence-native-stale-v1.json";
-import captured from "@/test/fixtures/change-evidence-v1.json";
 
 const mocks = vi.hoisted(() => ({
   fetchChangeEvidence: vi.fn(),
@@ -129,7 +129,7 @@ describe("Change evidence through the transport and decoder", () => {
     expect(screen.queryByText("Selection basis")).not.toBeInTheDocument();
   });
 
-  async function renderComparison(packet: typeof nativeStale | typeof captured) {
+  async function renderComparison(packet: typeof nativeStale | typeof nativeScip.packet) {
     const unselected = {
       ...packet, baselineName: undefined, baselineDigest: undefined,
       comparison: { status: "selection-required" },
@@ -155,6 +155,13 @@ describe("Change evidence through the transport and decoder", () => {
     await renderComparison(nativeStale);
     expect(await screen.findByText("The current index input is incomplete.")).toBeVisible();
     expect(screen.getByText("CONTENT_DRIFT")).toBeVisible();
+    expectNoComparisonCounts();
+  });
+
+  it("renders the native versus SCIP edge-source mismatch without comparison rows", async () => {
+    await renderComparison(nativeScip.packet);
+    expect(await screen.findByText("The edge sources differ.")).toBeVisible();
+    expect(screen.queryByText("The current index input is incomplete.")).not.toBeInTheDocument();
     expectNoComparisonCounts();
   });
 });
