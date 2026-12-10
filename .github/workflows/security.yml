@@ -74,19 +74,20 @@ jobs:
           node --input-type=module <<'NODE'
           import assert from "node:assert/strict";
           import { createRequire } from "node:module";
-          import undici from "undici";
 
           const require = createRequire(import.meta.url);
-          const undiciRequire = createRequire(require.resolve("undici"));
-          const parserVersion = undiciRequire("@fastify/busboy/package.json").version;
-          assert.equal(parserVersion, require("./package.json").overrides["@fastify/busboy@^2.0.0"]);
+          const fallbackRequire = createRequire(require.resolve("@vercel/cli-support/package.json"));
+          const undici = fallbackRequire("undici");
+          const undiciRequire = createRequire(fallbackRequire.resolve("undici"));
+          assert.equal(undiciRequire("@fastify/busboy/package.json").version, "3.2.7");
 
           const bytes = new Uint8Array([0, 42, 255]);
           const form = new undici.FormData();
           form.set("label", "Ledgerful");
           form.set("attachment", new Blob([bytes], { type: "application/octet-stream" }), "sample.bin");
 
-          const parsed = await new undici.Response(form).formData();
+          const request = new undici.Request("http://127.0.0.1", { method: "POST", body: form });
+          const parsed = await request.formData();
           assert.equal(parsed.get("label"), "Ledgerful");
 
           const attachment = parsed.get("attachment");
