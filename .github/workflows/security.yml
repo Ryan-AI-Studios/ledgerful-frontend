@@ -73,7 +73,13 @@ jobs:
           npm ci --os=freebsd --ignore-scripts --no-audit --no-fund
           node --input-type=module <<'NODE'
           import assert from "node:assert/strict";
+          import { createRequire } from "node:module";
           import undici from "undici";
+
+          const require = createRequire(import.meta.url);
+          const undiciRequire = createRequire(require.resolve("undici"));
+          const parserVersion = undiciRequire("@fastify/busboy/package.json").version;
+          assert.equal(parserVersion, require("./package.json").overrides["@fastify/busboy@^2.0.0"]);
 
           const bytes = new Uint8Array([0, 42, 255]);
           const form = new undici.FormData();

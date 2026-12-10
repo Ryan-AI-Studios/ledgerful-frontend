@@ -6,7 +6,7 @@
     "vercel": "68.2.0"
   },
   "overrides": {
-    "@fastify/busboy": "3.2.7",
+    "@fastify/busboy@^2.0.0": "3.2.7",
     "@mapbox/node-pre-gyp": {
       "tar": "7.5.24"
     },
