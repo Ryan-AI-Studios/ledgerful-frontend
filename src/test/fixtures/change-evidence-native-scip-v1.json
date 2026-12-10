@@ -1,0 +1,91 @@
+{
+  "anonymousStatus": 403,
+  "status": 200,
+  "cacheControl": "no-store",
+  "packet": {
+    "schemaVersion": 1,
+    "repoScope": "ea702dbc-f8d9-4169-b165-f782eec3ab3a",
+    "displayName": "fixture-scip-current",
+    "head": "60f5645e59529529d320ab9e5d3529b23efd6003",
+    "base": "ce014c4bc4ba9b1c7872cc656a6ec15a2d3b1a05",
+    "baselineName": "parent",
+    "baselineDigest": "blake3:966dbfbe5a3e9f0e0e94100ce975f80d501d171173f98a9f70c3f74c67ce6be7",
+    "git": {
+      "status": "partial",
+      "files": [
+        {
+          "kind": "added",
+          "path": "src/add.rs",
+          "additions": null,
+          "deletions": null,
+          "isBinary": null
+        },
+        {
+          "kind": "modified",
+          "path": "src/calls.rs",
+          "additions": null,
+          "deletions": null,
+          "isBinary": null
+        },
+        {
+          "kind": "modified",
+          "path": "src/lib.rs",
+          "additions": null,
+          "deletions": null,
+          "isBinary": null
+        },
+        {
+          "kind": "deleted",
+          "path": "src/remove.rs",
+          "additions": null,
+          "deletions": null,
+          "isBinary": null
+        }
+      ]
+    },
+    "baselineCandidates": {
+      "status": "ready",
+      "items": [
+        {
+          "name": "parent",
+          "payloadDigest": "blake3:966dbfbe5a3e9f0e0e94100ce975f80d501d171173f98a9f70c3f74c67ce6be7",
+          "base": "ce014c4bc4ba9b1c7872cc656a6ec15a2d3b1a05",
+          "observedAt": "2026-12-10T18:20:33.892606200Z"
+        }
+      ],
+      "complete": true
+    },
+    "comparison": {
+      "status": "incomparable",
+      "baselineIdentity": {
+        "baselineSchema": 1,
+        "payloadKind": "fileDependencyEdges",
+        "scope": {
+          "kind": "repo"
+        },
+        "parserVersion": "1",
+        "edgeSources": [
+          "native"
+        ],
+        "ledgerfulVersion": "0.2.18 (19cdb2689d9f)",
+        "indexHeadHash": "ce014c4bc4ba9b1c7872cc656a6ec15a2d3b1a05",
+        "inputDigest": "blake3:865528642ff8ca6b5b9e2a179d58d425e35a61fb4f99b2def172224fb9483de1",
+        "inputCompleteness": {
+          "state": "COMPLETE",
+          "reasons": []
+        }
+      },
+      "incomparableReasons": [
+        "EDGE_SOURCES_MISMATCH"
+      ],
+      "currentInputReasons": [],
+      "notes": []
+    },
+    "verification": {
+      "status": "not-recorded",
+      "reasonCode": "revision-not-captured"
+    }
+  },
+  "engineVersion": "ledgerful 0.2.18 (19cdb2689d9f)",
+  "engineSha256": "5B97DEE008EEFED1AE39A4150AB0A3371B4AF325FAEC98365E81F3F8E744C12B"
+}

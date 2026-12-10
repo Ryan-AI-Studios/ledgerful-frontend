@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "repoScope": "d059b03c-da15-43eb-9d08-aacbdbd093c4",
+  "displayName": "fixture-execution",
+  "head": "4ec470cd00133e978dbbe91145208c09c77d8b42",
+  "base": "56b04d4ec5416a2844135c752e4950820bcf0932",
+  "git": {
+    "status": "partial",
+    "files": [
+      {
+        "kind": "added",
+        "path": "src/add.rs",
+        "additions": null,
+        "deletions": null,
+        "isBinary": null
+      },
+      {
+        "kind": "modified",
+        "path": "src/calls.rs",
+        "additions": null,
+        "deletions": null,
+        "isBinary": null
+      },
+      {
+        "kind": "modified",
+        "path": "src/lib.rs",
+        "additions": null,
+        "deletions": null,
+        "isBinary": null
+      },
+      {
+        "kind": "deleted",
+        "path": "src/remove.rs",
+        "additions": null,
+        "deletions": null,
+        "isBinary": null
+      }
+    ]
+  },
+  "baselineCandidates": {
+    "status": "ready",
+    "items": [],
+    "complete": true
+  },
+  "comparison": {
+    "status": "unavailable",
+    "reasonCode": "not-prepared"
+  },
+  "verification": {
+    "status": "recorded",
+    "attempts": [
+      {
+        "attemptId": "fa07cfc0-9bf6-4a17-bb38-ddc3904a6b4e",
+        "attemptKind": "executed",
+        "observedFrom": "2026-11-24T11:37:33.199763900Z",
+        "observedTo": "2026-11-24T11:37:33.534691100Z",
+        "ageStatus": "stale",
+        "state": "recorded",
+        "runId": 2,
+        "selectionEvidence": null,
+        "outcomes": [
+          {
+            "index": 0,
+            "exitCode": 128,
+            "durationMs": 98,
+            "timedOut": false
+          }
+        ],
+        "sample": {
+          "complete": true,
+          "omitted": 0
+        }
+      }
+    ],
+    "sample": {
+      "complete": true
+    }
+  }
+}

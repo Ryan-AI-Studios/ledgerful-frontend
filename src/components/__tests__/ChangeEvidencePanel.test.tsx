@@ -6,6 +6,9 @@ import { SESSION_INVALID_EVENT } from "@/lib/events";
 import type { ChangeEntry, Project } from "@/lib/types";
 import { resetInMemoryToken, setAuthToken } from "@/lib/utils";
 import { ChangeEvidencePanel } from "../ChangeEvidencePanel";
+import legacySynthetic from "@/test/fixtures/change-evidence-legacy-command-only-synthetic.json";
+import nativeScip from "@/test/fixtures/change-evidence-native-scip-v1.json";
+import nativeStale from "@/test/fixtures/change-evidence-native-stale-v1.json";
 
 const mocks = vi.hoisted(() => ({
   fetchChangeEvidence: vi.fn(),
@@ -73,7 +76,94 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   resetInMemoryToken();
+});
+
+describe("Change evidence through the transport and decoder", () => {
+  async function servePackets(repoScope: string, ...packets: unknown[]) {
+    const actual = await vi.importActual<typeof import("@/lib/api/change-evidence")>("@/lib/api/change-evidence");
+    mocks.fetchChangeEvidence.mockImplementation(actual.fetchChangeEvidence);
+    const fetchEvidence = vi.fn();
+    for (const packet of packets) {
+      fetchEvidence.mockResolvedValueOnce(new Response(JSON.stringify(packet), {
+        status: 200, headers: { "content-type": "application/json" },
+      }));
+    }
+    vi.stubGlobal("fetch", fetchEvidence);
+    mocks.fetchProjects.mockResolvedValue([{ ...primary, changeEvidence: {
+      status: "ready", repoScope, displayName: primary.name,
+    } }]);
+    return fetchEvidence;
+  }
+
+  it("renders a synthetic legacy command-only packet without inventing selection", async () => {
+    await servePackets(legacySynthetic.repoScope, legacySynthetic);
+    render(<ChangeEvidencePanel {...defaultProps} row={row(legacySynthetic)} />);
+    expect(await screen.findByText("Selection evidence not captured for this run.")).toBeVisible();
+    expect(screen.getByText("The recorded run is stale.")).toBeVisible();
+    expect(screen.getByText(/Position 0.+Recorded failure.+exit 128/)).toBeVisible();
+    expect(screen.queryByText("Invalid selection evidence response.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Selection basis")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["executed", "Executed"], ["dry-run", "Dry run"], ["refused", "Refused"],
+  ])("shows the known %s kind when the canonical run record is lost", async (kind, label) => {
+    const prior = legacySynthetic.verification.attempts[0];
+    const packet = {
+      ...legacySynthetic,
+      verification: { ...legacySynthetic.verification, attempts: [{
+        attemptId: prior.attemptId, observedFrom: prior.observedFrom, observedTo: prior.observedTo,
+        ageStatus: prior.ageStatus, selectionEvidence: null, attemptKind: kind, state: "run-record-lost",
+      }] },
+    };
+    await servePackets(packet.repoScope, packet);
+    render(<ChangeEvidencePanel {...defaultProps} row={row(legacySynthetic)} />);
+    expect(await screen.findByText("Canonical run record unavailable")).toBeVisible();
+    expect(screen.getByText(label, { selector: "dd" })).toBeVisible();
+    expect(screen.getByText("Selection evidence not captured for this run.")).toBeVisible();
+    expect(screen.getByText("Command outcomes are unavailable because the canonical run record was lost.")).toBeVisible();
+    expect(screen.queryByRole("list", { name: "Recorded exits" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/exit 128/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Selection basis")).not.toBeInTheDocument();
+  });
+
+  async function renderComparison(packet: typeof nativeStale | typeof nativeScip.packet) {
+    const unselected = {
+      ...packet, baselineName: undefined, baselineDigest: undefined,
+      comparison: { status: "selection-required" },
+    };
+    const fetchEvidence = await servePackets(packet.repoScope, unselected, packet);
+    render(<ChangeEvidencePanel {...defaultProps} row={row(packet)} />);
+    await waitFor(() => expect(fetchEvidence).toHaveBeenCalledTimes(2));
+    const requested = new URL(String(fetchEvidence.mock.calls[1][0]));
+    expect(requested.pathname).toBe("/api/change-evidence");
+    expect(Object.fromEntries(requested.searchParams)).toEqual({
+      repoScope: packet.repoScope, head: packet.head, base: packet.base,
+      baselineName: packet.baselineName, baselineDigest: packet.baselineDigest,
+    });
+  }
+
+  function expectNoComparisonCounts() {
+    expect(screen.queryByText("Invalid dependency comparison response.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Unchanged resolved relationships")).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Resolved call relationships" })).not.toBeInTheDocument();
+  }
+
+  it("renders the archived native stale comparison with no counts or relationship rows", async () => {
+    await renderComparison(nativeStale);
+    expect(await screen.findByText("The current index input is incomplete.")).toBeVisible();
+    expect(screen.getByText("CONTENT_DRIFT")).toBeVisible();
+    expectNoComparisonCounts();
+  });
+
+  it("renders the native versus SCIP edge-source mismatch without comparison rows", async () => {
+    await renderComparison(nativeScip.packet);
+    expect(await screen.findByText("The edge sources differ.")).toBeVisible();
+    expect(screen.queryByText("The current index input is incomplete.")).not.toBeInTheDocument();
+    expectNoComparisonCounts();
+  });
 });
 
 describe("Change evidence selection lifecycle", () => {
