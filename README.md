@@ -73,7 +73,7 @@ The environment is configured with a required reviewer and a `main`-only branch 
 
 Open **View evidence** on a committed row in **Changes** to see the exact Git pair served by your local daemon. Choose a compatible first-parent baseline to see differences in resolved call counts. **Verification** shows the recorded selection and command outcomes for the revision when available. Demo data and older daemons retain the ordinary Changes list.
 
-The vendored [OpenAPI contract](src/lib/api/contract/openapi.json) comes from the [0608 engine merge](https://github.com/Ryan-AI-Studios/Ledgerful/blob/af430c81be0dbef01b87f11b0c3bd0968560df4f/docs/api/openapi.json). Its SHA-256 is `a9bc20e23d32425ded4c85eae28c3340a9dc7b2fef8b155cba4ceb8131c582af`. The engine documents [baseline preparation and capture](https://github.com/Ryan-AI-Studios/Ledgerful/blob/af430c81be0dbef01b87f11b0c3bd0968560df4f/docs/change-evidence.md). Refresh `src/lib/api/generated.d.ts` from the vendored bytes with `npm run contract:generate`.
+The vendored [OpenAPI contract](src/lib/api/contract/openapi.json) comes from the [engine main snapshot](https://github.com/Ryan-AI-Studios/Ledgerful/blob/72769bbbec81e0e2f27a13f1ab3ec780278723ba/docs/api/openapi.json). Its SHA-256 is `75f07a65f5e0f69e51f2fcd79810fced42f819f2770de4c296c91ee8b9a22848`. The engine documents [baseline preparation and capture](https://github.com/Ryan-AI-Studios/Ledgerful/blob/72769bbbec81e0e2f27a13f1ab3ec780278723ba/docs/change-evidence.md). Refresh `src/lib/api/generated.d.ts` from the vendored bytes with `npm run contract:generate`.
 
 ### Paired browser verification
 

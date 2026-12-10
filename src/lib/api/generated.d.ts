@@ -811,6 +811,11 @@ export type components = {
          *     probes and `is_demo` (constant for a daemon session). See track 0085.
          */
         readonly DaemonEvent: {
+            /**
+             * @description False when `ledger.db` exists but could not be opened or counted, so the
+             *     two counts above are placeholders rather than a clean result.
+             */
+            readonly countsKnown: boolean;
             readonly graphReady: boolean;
             readonly indexReady: boolean;
             readonly pendingTransactions: number;
@@ -871,6 +876,11 @@ export type components = {
             readonly repoScope: string;
         };
         readonly EvidenceProblemSchema: {
+            /**
+             * @description Diagnostic present only when reasonCode is scope-unavailable; an open-ended label that
+             *     must not be branched on.
+             */
+            readonly causeCode?: string | null;
             readonly reasonCode: string;
             /** Format: int32 */
             readonly status: number;
@@ -1244,7 +1254,10 @@ export type components = {
             readonly score: number;
         };
         readonly TrendsQuery: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Number of days of history, 1 to 365 (default 90); values outside the range are clamped, not rejected.
+             */
             readonly days?: number | null;
         };
         readonly TrendsResponse: {
@@ -1985,6 +1998,7 @@ export interface operations {
     readonly getTrends: {
         readonly parameters: {
             readonly query?: {
+                /** @description Number of days of history, 1 to 365 (default 90); values outside the range are clamped, not rejected. */
                 readonly days?: number | null;
             };
             readonly header?: never;
