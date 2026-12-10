@@ -62,6 +62,9 @@ jobs:
       - name: Install the pinned CLI with scripts disabled
         run: npm ci --prefix .github/vercel-cli --ignore-scripts --no-audit --no-fund
 
+      - name: Validate the resolved CLI lockfile
+        run: npm ls --prefix .github/vercel-cli --package-lock-only --all --json > /dev/null
+
       - name: Check the installed CLI version
         env:
           VERCEL_TELEMETRY_DISABLED: '1'
