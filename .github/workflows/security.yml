@@ -43,6 +43,36 @@ jobs:
         continue-on-error: true
         run: npm audit --audit-level=high
 
+  vercel-cli-audit:
+    name: security/vercel-cli-audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: .github/vercel-cli/package-lock.json
+
+      - name: Install the pinned CLI with scripts disabled
+        run: npm ci --prefix .github/vercel-cli --ignore-scripts --no-audit --no-fund
+
+      - name: Check the installed CLI version
+        env:
+          VERCEL_TELEMETRY_DISABLED: '1'
+        run: .github/vercel-cli/node_modules/.bin/vercel --version
+
+      # The locked fallback still has upstream findings. Keep their report
+      # visible alongside the required install and version checks.
+      - name: Report CLI dependency audit findings
+        continue-on-error: true
+        run: npm audit --prefix .github/vercel-cli --audit-level=high
+
   gitleaks:
     name: security/gitleaks
     runs-on: ubuntu-latest
