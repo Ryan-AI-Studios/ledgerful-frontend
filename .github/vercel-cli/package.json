@@ -4,5 +4,39 @@
   "description": "Pinned Vercel CLI for .github/workflows/vercel-prebuilt.yml. Installed with `npm ci` so the deploy steps never resolve a transitive dependency tree at run time while VERCEL_TOKEN is in the environment.",
   "dependencies": {
     "vercel": "68.2.0"
+  },
+  "overrides": {
+    "@mapbox/node-pre-gyp": {
+      "tar": "7.5.24"
+    },
+    "@vercel/cli-support": {
+      "smol-toml": "1.9.1"
+    },
+    "@vercel/container": {
+      "smol-toml": "1.9.1",
+      "tar": "7.5.24"
+    },
+    "@vercel/fun": {
+      "tar": "7.5.24"
+    },
+    "@vercel/oidc": {
+      "@vercel/cli-config": {
+        "zod": "4.6.7"
+      }
+    },
+    "@vercel/python-analysis": {
+      "js-yaml": "4.3.3",
+      "minimatch": "10.2.6",
+      "smol-toml": "1.9.1"
+    },
+    "@vercel/rust": {
+      "smol-toml": "1.9.1"
+    },
+    "@vercel/static-config": {
+      "ajv": "8.20.0"
+    },
+    "path-to-regexp@6.1.0": "6.3.0",
+    "path-to-regexp@8.3.0": "8.4.2",
+    "undici@5.28.4": "5.29.0"
   }
 }
