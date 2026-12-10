@@ -34,17 +34,6 @@ updates:
         update-types:
           - version-update:semver-major
 
-  - package-ecosystem: npm
-    directory: /.github/vercel-cli
-    schedule:
-      interval: weekly
-      day: monday
-      time: "09:00"
-      timezone: UTC
-    labels:
-      - dependencies
-      - npm
-
   - package-ecosystem: github-actions
     directory: /
     schedule:
