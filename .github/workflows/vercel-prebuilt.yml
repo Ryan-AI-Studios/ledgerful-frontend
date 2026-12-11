@@ -398,6 +398,17 @@ jobs:
         if: steps.credentials.outputs.configured == 'true'
         run: |
           set -euo pipefail
+          # The CLI writes build diagnostics alongside its deployable output.
+          # Keep them in runner temp so the strict upload allowlist still applies.
+          diagnostics=.vercel/output/diagnostics
+          if [ -e "$diagnostics" ] || [ -L "$diagnostics" ]; then
+            if [ ! -d "$diagnostics" ] || [ -L "$diagnostics" ]; then
+              echo '::error::Expected Vercel build diagnostics to be a regular directory.'
+              exit 1
+            fi
+            diagnostics_dir="$(mktemp -d "$RUNNER_TEMP/vercel-build-diagnostics.XXXXXX")"
+            mv -- "$diagnostics" "$diagnostics_dir/"
+          fi
           for required in config.json builds.json; do
             if [ ! -f ".vercel/output/${required}" ]; then
               echo "::error::.vercel/output/${required} is missing; refusing to deploy."
