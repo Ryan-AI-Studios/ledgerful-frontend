@@ -46,9 +46,7 @@ export const config: VercelConfig = {
     NEXT_TELEMETRY_DISABLED: "1",
   },
   git: {
-    deploymentEnabled: {
-      main: true,
-    },
+    deploymentEnabled: false,
   },
   headers: [
     routes.header("/_next/static/(.*)", [

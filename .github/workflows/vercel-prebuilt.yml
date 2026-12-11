@@ -20,14 +20,12 @@ name: Vercel Prebuilt
 #
 # PREVIEW ONLY. This file must never gain a production deploy flag, a domain
 # assignment, or an alias operation - Production needs separate owner authority.
-# Vercel's Git integration stays enabled until the owner records a green run of
-# this pipeline (README, "Deploy (prebuilt, preview-only)").
+# `vercel.ts` disables automatic Git deployments. This workflow uploads the
+# verified export to Preview through the protected environment below.
 #
-# `deploy-preview` is skipped unless the repository variable
-# `VERCEL_PREBUILT_ENABLED` is `true` **and** the protected `vercel-frontend`
-# environment has credentials. Gating the job itself (not just its steps) means
-# an unprovisioned repository never waits on an environment review and never
-# records a deployment for a run that deployed nothing.
+# `deploy-preview` enters the protected `vercel-frontend` environment after a
+# successful build on `main` with `VERCEL_PREBUILT_ENABLED` set to `true`.
+# The credential check then skips packaging and upload if a value is missing.
 
 permissions:
   contents: read
@@ -310,8 +308,8 @@ jobs:
 
       # Stage the verified export for `vercel build`, which produces
       # `.vercel/output/config.json` and `builds.json` from `vercel.ts`.
-      # A temporary literal build command lets Vercel package that export
-      # while keeping the checked-in configuration valid for Git source builds.
+      # A temporary literal build command lets Vercel package that export.
+      # The step restores the checked-in config before deployment.
       #
       # Remove the pulled env file so config generation uses the clean CSP
       # inputs that produced the artifact. The token is withheld from this step;
