@@ -65,7 +65,7 @@ The dashboard is deployed as a **prebuilt artifact**: CI builds the static expor
 
 `--archive=tgz` is not optional. Without it Vercel uploads each file individually and a real package exceeds the **5000-files-per-project-per-day** cap, which returns `Too many requests - try again in 24 hours (more than 5000, code: "api-upload-free")` and locks the project for 24 hours; retrying without the flag just fails again.
 
-The protected `vercel-frontend` environment uses a required reviewer and a `main`-only branch policy. GitHub holds the deploy job for reviewer approval before it can access the environment secrets.
+The `vercel-frontend` environment is configured with a required reviewer and a `main`-only branch policy. In the [verified Preview run](https://github.com/Ryan-AI-Studios/ledgerful-frontend/actions/runs/48700780397), GitHub held the deploy job until the environment review was approved.
 
 **Vercel Git source builds are disabled.** The [protected prebuilt Preview run](https://github.com/Ryan-AI-Studios/ledgerful-frontend/actions/runs/48700780397) hash-checked and uploaded the CI artifact. Independent verification matched all 16 public routes to that artifact. `vercel.ts` sets `git.deploymentEnabled: false` so Git pushes do not trigger Vercel source builds. The GitHub workflow builds and hash-checks the artifact and uploads a Preview from `main` after environment approval. Production remains a separate release action under owner approval.
 
