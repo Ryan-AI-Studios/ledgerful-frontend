@@ -32,12 +32,7 @@ export const config: VercelConfig = {
   // tree that `npm run build` hashed and diff-checked, so the deployed bytes and
   // the CSP manifest stay identical to CI.
   framework: null,
-  // The protected Preview workflow supplies an already verified export to the
-  // Vercel packager. All normal source builds still run the CSP build gate.
-  buildCommand:
-    process.env.LEDGERFUL_PACKAGE_VERIFIED_EXPORT === "1"
-      ? "echo LEDGERFUL_VERIFIED_EXPORT_PACKAGING"
-      : "npm run build",
+  buildCommand: "npm run build",
   outputDirectory: "out",
   installCommand: "npm ci",
   // With no framework adapter, Vercel must be told how the export is addressed:

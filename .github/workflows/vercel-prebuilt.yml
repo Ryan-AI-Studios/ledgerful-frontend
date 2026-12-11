@@ -310,8 +310,8 @@ jobs:
 
       # Stage the verified export for `vercel build`, which produces
       # `.vercel/output/config.json` and `builds.json` from `vercel.ts`.
-      # The process-scoped flag makes its build command a packaging marker
-      # instead of rebuilding the export in Vercel's environment.
+      # A temporary literal build command lets Vercel package that export
+      # while keeping the checked-in configuration valid for Git source builds.
       #
       # Remove the pulled env file so config generation uses the clean CSP
       # inputs that produced the artifact. The token is withheld from this step;
@@ -327,12 +327,39 @@ jobs:
           rm -rf out
           mkdir -p out
           cp -a prebuilt/out/. out/
-          env -u VERCEL_TOKEN LEDGERFUL_PACKAGE_VERIFIED_EXPORT=1 \
+          config_backup="$RUNNER_TEMP/vercel.ts.original"
+          cp -- vercel.ts "$config_backup"
+          restore_config() {
+            cp -- "$config_backup" vercel.ts
+          }
+          trap restore_config EXIT
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+
+          const path = 'vercel.ts';
+          const original = fs.readFileSync(path);
+          const expected = Buffer.from('  buildCommand: "npm run build",');
+          const replacement = Buffer.from('  buildCommand: "echo LEDGERFUL_VERIFIED_EXPORT_PACKAGING",');
+          const index = original.indexOf(expected);
+          if (index === -1 || index !== original.lastIndexOf(expected)) {
+            throw new Error('Expected exactly one canonical Vercel build command');
+          }
+          fs.writeFileSync(path, Buffer.concat([
+            original.subarray(0, index),
+            replacement,
+            original.subarray(index + expected.length),
+          ]));
+          NODE
+          env -u VERCEL_TOKEN \
             "$VERCEL_CLI_BIN" build --yes 2>&1 | tee "$RUNNER_TEMP/vercel-packaging.log"
           if ! grep -Fxq 'LEDGERFUL_VERIFIED_EXPORT_PACKAGING' "$RUNNER_TEMP/vercel-packaging.log"; then
             echo '::error::Vercel did not run the verified-export packaging command.'
             exit 1
           fi
+          restore_config
+          cmp -s -- vercel.ts "$config_backup"
+          git diff --exit-code -- vercel.ts
+          trap - EXIT
 
       # The deployment is the packaged tree, so prove the packaged tree is the
       # bytes whose hashes were checked. This replaces the packaged static tree
