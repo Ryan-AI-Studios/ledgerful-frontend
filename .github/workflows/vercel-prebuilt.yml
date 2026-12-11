@@ -308,29 +308,35 @@ jobs:
           set -o pipefail
           "$VERCEL_CLI_BIN" pull --yes --environment=preview --token="$VERCEL_TOKEN"
 
-      # `vercel build` is used only to produce `.vercel/output/config.json` and
-      # `builds.json` from `vercel.ts` (framework: null, outputDirectory: out).
-      # Its static tree is discarded in the next step, so a Preview env variable
-      # or a nondeterministic asset cannot change what is deployed.
+      # Stage the verified export for `vercel build`, which produces
+      # `.vercel/output/config.json` and `builds.json` from `vercel.ts`.
+      # The process-scoped flag makes its build command a packaging marker
+      # instead of rebuilding the export in Vercel's environment.
       #
-      # The pulled env file is removed first: the committed CSP manifest is the
-      # one a clean build produces, and letting the Preview environment into this
-      # build would only make it drift (and fail the CSP gate) before we discard
-      # the result anyway. The token is withheld from this step: the build runs
-      # from the already-pulled `.vercel/project.json`.
+      # Remove the pulled env file so config generation uses the clean CSP
+      # inputs that produced the artifact. The token is withheld from this step;
+      # the CLI uses the already-pulled `.vercel/project.json`.
       - name: Produce the Vercel output config
         if: steps.credentials.outputs.configured == 'true'
         env:
           VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID || secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID || secrets.VERCEL_PROJECT_ID }}
         run: |
-          set -o pipefail
+          set -euo pipefail
           rm -f .vercel/.env.preview.local .vercel/.env.preview.local.*
-          env -u VERCEL_TOKEN "$VERCEL_CLI_BIN" build --yes
+          rm -rf out
+          mkdir -p out
+          cp -a prebuilt/out/. out/
+          env -u VERCEL_TOKEN LEDGERFUL_PACKAGE_VERIFIED_EXPORT=1 \
+            "$VERCEL_CLI_BIN" build --yes 2>&1 | tee "$RUNNER_TEMP/vercel-packaging.log"
+          if ! grep -Fxq 'LEDGERFUL_VERIFIED_EXPORT_PACKAGING' "$RUNNER_TEMP/vercel-packaging.log"; then
+            echo '::error::Vercel did not run the verified-export packaging command.'
+            exit 1
+          fi
 
       # The deployment is the packaged tree, so prove the packaged tree is the
-      # bytes whose hashes were checked. This replaces the source-built static
-      # tree with the verified artifact; the digest comparison afterwards is the
+      # bytes whose hashes were checked. This replaces the packaged static tree
+      # with the verified artifact; the digest comparison afterwards is the
       # invariant that makes "deploy the exact artifact" checkable.
       - name: Install the verified artifact as the deployable static tree
         if: steps.credentials.outputs.configured == 'true'
