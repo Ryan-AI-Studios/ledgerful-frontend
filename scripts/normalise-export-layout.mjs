@@ -101,7 +101,8 @@ async function visit(directory, renames) {
  * @returns {Promise<Array<{ from: string, to: string }>>} renames performed
  */
 export async function normaliseExportLayout(outDir) {
-  const root = path.resolve(outDir);
+  const directory = path.normalize(outDir);
+  const root = path.resolve(directory);
   if (path.basename(root).startsWith(MALFORMED_DIRECTORY)) {
     throw new Error("normalise-export-layout: export root cannot be a segment payload directory.");
   }
@@ -110,10 +111,10 @@ export async function normaliseExportLayout(outDir) {
   }
 
   const renames = [];
-  await visit(outDir, renames);
+  await visit(directory, renames);
 
   if (renames.length > 0) {
-    const relative = (file) => path.relative(outDir, file).split(path.sep).join("/");
+    const relative = (file) => path.relative(directory, file).split(path.sep).join("/");
     console.log(
       `export-layout: normalised ${renames.length} segment payload path(s) ` +
         `(platform ${process.platform}); e.g. ${relative(renames[0].from)} -> ` +

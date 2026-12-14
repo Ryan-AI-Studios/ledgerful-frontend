@@ -55,6 +55,36 @@ test("a symlink export root is rejected even with a trailing separator", async (
   assert.equal(await readFile(payload, "utf8"), "unmoved segment");
 });
 
+test("a POSIX symlink followed by a parent segment uses the checked root", {
+  skip: process.platform === "win32",
+}, async (t) => {
+  const parent = await temporaryDirectory(t);
+  const root = path.join(parent, "out");
+  const segment = path.join(root, "__next.actual");
+  const alternate = path.join(parent, "alternate");
+  const aliasTarget = path.join(alternate, "child");
+  const unrelated = path.join(alternate, "out", "__next.unrelated");
+  await mkdir(segment, { recursive: true });
+  await mkdir(aliasTarget, { recursive: true });
+  await mkdir(unrelated, { recursive: true });
+  await symlink(aliasTarget, path.join(parent, "alias"), "dir");
+  const payload = path.join(segment, "leaf.txt");
+  const untouched = path.join(unrelated, "leaf.txt");
+  await writeFile(payload, "checked export");
+  await writeFile(untouched, "unrelated export");
+
+  // Keep the alias/.. literal so the caller supplies the ambiguous spelling.
+  const relative = (file) => path.relative(process.cwd(), file);
+  const throughAlias = relative(parent) + "/alias/../out";
+  assert.equal(await readFile(throughAlias + "/__next.unrelated/leaf.txt", "utf8"), "unrelated export");
+  const canonical = path.join(root, "__next.actual.leaf.txt");
+  assert.deepEqual(await normaliseExportLayout(throughAlias), [
+    { from: relative(payload), to: relative(canonical) },
+  ]);
+  assert.equal(await readFile(canonical, "utf8"), "checked export");
+  assert.equal(await readFile(untouched, "utf8"), "unrelated export");
+});
+
 test("nested segments move in post-order and replace a previously canonical file", async (t) => {
   const root = await temporaryDirectory(t);
   const route = path.join(root, "changes");
@@ -67,9 +97,10 @@ test("nested segments move in post-order and replace a previously canonical file
   await writeFile(leaf, "new segment");
   await writeFile(canonical, "prior segment");
 
-  assert.deepEqual(await normaliseExportLayout(root), [
-    { from: leaf, to: intermediate },
-    { from: intermediate, to: canonical },
+  const relative = (file) => path.relative(process.cwd(), file);
+  assert.deepEqual(await normaliseExportLayout(relative(root)), [
+    { from: relative(leaf), to: relative(intermediate) },
+    { from: relative(intermediate), to: relative(canonical) },
   ]);
   assert.equal(await readFile(canonical, "utf8"), "new segment");
   assert.deepEqual(await normaliseExportLayout(root), []);
