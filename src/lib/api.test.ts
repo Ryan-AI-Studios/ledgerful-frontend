@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { apiGet, apiPost, apiFetch, ApiError, isApiError } from "./api";
 import { triggerSoc2Export } from "./api/compliance";
+import type { ExtractResponse } from "./api/contract-types";
 import { fetchDashboardData } from "./data";
 import { SESSION_INVALID_EVENT } from "./events";
+import { fetchGraph } from "./graph-data";
 import { fetchLedgerEntry } from "./ledger-data";
 import {
   getAuthToken,
@@ -58,6 +60,41 @@ describe("apiRequest", () => {
     expect(url).toContain("/api/status");
     const init = mockFetch.mock.calls[0][1] as RequestInit;
     expect(init.method).toBe("GET");
+  });
+
+  it("loads live graph data through the authenticated knowledge-graph contract", async () => {
+    process.env.NEXT_PUBLIC_LEDGERFUL_USE_MOCK = "false";
+    setAuthToken("fixture-graph-token");
+    const graph = {
+      nodes: [
+        { id: "caller", label: "Caller", category: "file", complexity: 1, file_path: "src/caller.rs", risk_score: 2 },
+        { id: "target", label: "Target", category: "file", complexity: 1, file_path: "src/target.rs", risk_score: 2 },
+      ],
+      edges: [{ source: "caller", target: "target", relation: "depends", provenance_id: "fixture-edge" }],
+      truncated: false,
+    } satisfies ExtractResponse<"/api/knowledge-graph", "get">;
+    mockFetch.mockImplementationOnce(async (url: string) => {
+      const request = new URL(url);
+      if (request.pathname !== "/api/knowledge-graph" || request.search !== "?limit=200") {
+        return Response.json({ message: "Unknown graph route" }, { status: 404 });
+      }
+      return Response.json(graph);
+    });
+
+    const result = await fetchGraph();
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const init = mockFetch.mock.calls[0][1] as RequestInit;
+    expect(init.method).toBe("GET");
+    expect(authHeader(init)).toBe("Bearer fixture-graph-token");
+    expect(result.source).toBe("live");
+    expect(result.data.nodes.map(({ id, label }) => ({ id, label }))).toEqual([
+      { id: "caller", label: "Caller" },
+      { id: "target", label: "Target" },
+    ]);
+    expect(result.data.edges).toEqual([
+      { id: "fixture-edge", source: "caller", target: "target", type: "depends" },
+    ]);
   });
 
   it("throws ApiError with parsed message on 4xx", async () => {
