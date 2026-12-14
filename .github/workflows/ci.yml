@@ -93,6 +93,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Test static export normalization
+        run: node --test scripts/test-normalise-export-layout.mjs
+
       - name: Build twice on Linux
         run: |
           node scripts/csp-parity.mjs emit --label ubuntu-run1 --out .csp-parity/ubuntu-run1
@@ -165,6 +168,9 @@ jobs:
         with:
           name: csp-parity-ubuntu
           path: .csp-parity/ubuntu
+
+      - name: Test static export normalization
+        run: node --test scripts/test-normalise-export-layout.mjs
 
       - name: Build on Windows
         run: node scripts/csp-parity.mjs emit --label windows --out .csp-parity/windows
