@@ -23,7 +23,7 @@ function normalizeEdgeType(relation: string): GraphEdge["type"] {
 }
 
 export async function fetchGraph(): Promise<GraphData> {
-  const data = await apiGet<GraphWire>("/graph", { limit: "200" });
+  const data = await apiGet<GraphWire>("/knowledge-graph", { limit: "200" });
   if (!data || typeof data !== "object" || !Array.isArray(data.nodes)) {
     throw new Error("Invalid graph response: expected nodes array");
   }
