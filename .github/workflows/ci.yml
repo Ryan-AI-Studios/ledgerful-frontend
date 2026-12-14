@@ -181,6 +181,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    env:
+      DENO_NO_PACKAGE_JSON: "1"
+      NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -195,18 +198,23 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
-          cache: npm
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Pin check (versioned imports + deno.lock present)
+      - name: Verify direct pin and registry lock
         run: npm run check:telemetry-ingest-pins
 
-      - name: Deno lock integrity (frozen)
-        run: deno cache --frozen --lock=supabase/functions/telemetry-ingest/deno.lock supabase/functions/telemetry-ingest/index.ts
+      - name: Verify frozen Deno dependencies and resolved production imports
+        working-directory: supabase/functions/telemetry-ingest
+        shell: bash
+        env:
+          DENO_DIR: ${{ runner.temp }}/telemetry-deno
+        run: |
+          deno cache --frozen --config=deno.json --lock=deno.lock index.ts handler_test.ts
+          deno info --json --frozen --config=deno.json --lock=deno.lock index.ts |
+            node ../../../scripts/check-telemetry-ingest-pins.mjs --resolved-graph
 
       - name: Telemetry ingest unit tests (fail-closed matrix)
+        env:
+          DENO_DIR: ${{ runner.temp }}/telemetry-deno
         run: npm run test:telemetry-ingest
 
   knip:
