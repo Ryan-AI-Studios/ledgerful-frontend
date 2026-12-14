@@ -72,7 +72,7 @@ function verifyProductionGraph(graph, lock) {
     Object.hasOwn(graph.npmPackages, sdkPackage), "Unexpected Deno production graph");
 
   const redirects = graph.redirects === undefined ? {} : graph.redirects;
-  const modules = new Map(graph.modules.map((module) => [module.specifier, module]));
+  const modules = new Map(graph.modules.map((graphModule) => [graphModule.specifier, graphModule]));
   requirePin(isRecord(redirects) && modules.size === graph.modules.length &&
     !Object.hasOwn(redirects, index) && !Object.hasOwn(redirects, handler),
   "Unexpected production module or redirect table");
@@ -91,9 +91,9 @@ function verifyProductionGraph(graph, lock) {
   requirePin(sdkModule?.specifier === sdkModuleSpecifier && sdkModule.kind === "npm" &&
     sdkModule.npmPackage === sdkPackage, "SDK alias did not resolve to the pinned npm module");
 
-  for (const module of graph.modules) {
-    if (module.specifier === index || module.specifier === handler) continue;
-    requirePin(module.kind === "npm" && Object.hasOwn(graph.npmPackages, module.npmPackage),
+  for (const graphModule of graph.modules) {
+    if (graphModule.specifier === index || graphModule.specifier === handler) continue;
+    requirePin(graphModule.kind === "npm" && Object.hasOwn(graph.npmPackages, graphModule.npmPackage),
       "Unexpected non-npm module in the production graph");
   }
   for (const [id, pkg] of Object.entries(graph.npmPackages)) {
