@@ -430,7 +430,7 @@ function Get-DryRunLines {
         "  Body: $EnvelopeByteCount bytes read from $EnvelopeFilePath"
         '  Redirects: not followed'
         ''
-        'Request 2b (UPDATE candidate, chosen only with -Apply and only if Request 1 returns 2xx; NOT YET PROVEN):'
+        'Request 2b (UPDATE candidate, chosen only with -Apply and only if Request 1 returns 2xx; proven with an identical envelope only):'
         "  PATCH $updateUrl"
         '  Authorization: Bearer <from SUPABASE_ACCESS_TOKEN, not printed>'
         '  Accept: application/json'

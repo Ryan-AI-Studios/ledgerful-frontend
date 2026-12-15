@@ -23,9 +23,9 @@ ESZIP bundle digest. The thing that is deployed is therefore the thing whose dig
 was verified, not a fresh source rebundle.
 
 Route provenance: create was proven on a personal test project (from an absent
-function, HTTP 201, version 1). The update route's status is recorded in the section
-"What this procedure has NOT been proven on" as NOT YET PROVEN unless the coordinator
-later edits that line.
+function, HTTP 201, version 1). The update route was proven on the same test
+project with an identical envelope (HTTP 200, version 2). Replacing one bundle with
+a different one has not been shown; see "What this procedure has NOT been proven on".
 
 ## Prerequisites
 
@@ -363,6 +363,5 @@ confirm whether the client retries before relying on automatic recovery.
 - Envelope artifact: `16841569868` (expires `2026-12-16T04:05:51Z`)
 - Source commit: `5eb9559a8ccd238c519847ef35960b6b3478fbca` (frontend draft PR #109,
   [ledgerful-frontend pull 109](https://github.com/Ryan-AI-Studios/ledgerful-frontend/pull/109))
-- Coordinator receipt: `C:/dev/coordinated/conductor/receipts/frontend-telemetry-edge-proofs-2026-12-14.md`
 - Supabase prebuilt update API reference:
   [Update a function](https://supabase.com/docs/reference/api/v1-update-a-function)
