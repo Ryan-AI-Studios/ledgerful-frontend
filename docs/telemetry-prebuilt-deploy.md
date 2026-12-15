@@ -275,7 +275,8 @@ To roll back, use one of these real paths:
   `-ExpectedSha256`, `-ExpectedBytes`, and `-ExpectedBodySha256`. Because the
   function already exists, the Step 1 `GET` returns 2xx and the script selects the
   update route (`PATCH`). This is why both digest pairs must be recorded before
-  each deploy. Remember that the update route is not yet proven (see below).
+  each deploy. The update route has been shown only with an identical envelope
+  (see below).
 - **Cutting over from a stock-CLI deploy with no previous envelope: redeploy the
   previous known-good commit with the existing
   `scripts/deploy-0077-telemetry.ps1`.** When the prior deploy was the stock
@@ -333,10 +334,15 @@ confirm whether the client retries before relying on automatic recovery.
 
 - The product project. It was never called, and its ref must only be supplied by
   the operator as a parameter.
-- Update route (PATCH): not yet proven. The create route (`POST .../functions?slug=...`)
-  was proven on a personal test project; the update route
-  (`PATCH .../functions/telemetry-ingest?...`) has not been exercised and is
-  recorded here as NOT YET PROVEN unless this line is later replaced with evidence.
+- Replacing one bundle with a different one. The update route
+  (`PATCH .../functions/telemetry-ingest?...`) was exercised once on a personal
+  test project on 2026-12-15: after a create (201, version 1), a second create
+  was refused with 400 `Duplicated function slug`, and the `PATCH` with the same
+  envelope returned 200, version 2, with the stored `ezbr_sha256` and the stored
+  body digest both equal to the expected values and the runtime still answering
+  401 to an unauthenticated request. That shows the route and the readbacks work
+  for an existing function. It does not show a rollback or an upgrade between
+  two different envelopes.
 - The rate limiter on the managed runtime. The personal test project had no Upstash
   service; the soft-fail pair was used, so strict `503` and quota paths were not
   exercised there.
