@@ -1,9 +1,13 @@
 # Prebuilt telemetry-ingest deploy procedure
 
 This document describes how a careful operator deploys a prebuilt `telemetry-ingest`
-EZBR envelope to a Supabase project through the Management API prebuilt update route,
-using `scripts/deploy-telemetry-prebuilt.ps1`. The script is dry-run by default and
-does not set or delete secrets, touch the database, or pause/restore the project.
+EZBR envelope to a Supabase project through the Management API prebuilt deploy route,
+using `scripts/deploy-telemetry-prebuilt.ps1`. The script chooses the route from the
+current function record: `POST .../functions?slug=...` to create an absent function
+(HTTP 404), or `PATCH .../functions/telemetry-ingest?...` to update an existing
+function (2xx); any other status from that first read fails. The script is dry-run by
+default and does not set or delete secrets, touch the database, or pause/restore the
+project.
 
 ## Why
 
@@ -17,6 +21,11 @@ locally before upload, the provider stores the envelope and reports the same dig
 and the stored function body is read back and compared against the recorded raw
 ESZIP bundle digest. The thing that is deployed is therefore the thing whose digest
 was verified, not a fresh source rebundle.
+
+Route provenance: create was proven on a personal test project (from an absent
+function, HTTP 201, version 1). The update route's status is recorded in the section
+"What this procedure has NOT been proven on" as NOT YET PROVEN unless the coordinator
+later edits that line.
 
 ## Prerequisites
 
@@ -52,15 +61,19 @@ available only while the proof artifact or a re-run is available.
 
 - PowerShell 7 (`pwsh`), and no network calls until the dry run passes.
 - A Supabase personal access token in the environment variable
-  `SUPABASE_ACCESS_TOKEN`. The script reads it only from the environment, uses it
-  only in the Management API `Authorization` header, and never prints it, places it
-  on a command line, or writes it to disk. Do not paste the token into command
-  arguments, logs, issues, or repository files.
+  `SUPABASE_ACCESS_TOKEN`. The token must not contain whitespace or control
+  characters; the script rejects such a value before sending anything. The script
+  reads the token only from the environment, uses it only in the Management API
+  `Authorization` header, redacts it from error text before writing, and never
+  prints it, places it on a command line, or writes it to disk. Do not paste the
+  token into command arguments, logs, issues, or repository files.
 - The target project ref, supplied as `-ProjectRef <project-ref>` (20 lowercase
   letters). There is no default project ref in the script or in this document; the
   operator supplies the intended project explicitly. The product project ref must
   not be hard-coded anywhere.
-- A local copy of the verified envelope and its expected byte count and SHA-256.
+- A local copy of the verified envelope and its expected byte count and SHA-256, plus
+  the expected raw-bundle SHA-256 for the stored-body readback. Both envelope and raw
+  bundle digests are mandatory arguments (`-ExpectedSha256` and `-ExpectedBodySha256`).
 - Supabase Management API network access for the operator's machine.
 
 ## Step-by-step
@@ -85,36 +98,43 @@ verify again.
 
 ### 2. Dry run
 
-Run without `-Apply`. A dry run verifies the file, prints the exact requests it
-would send (without the token), makes no network call, and exits `0`.
+Run without `-Apply`. A dry run verifies the file, prints the exact candidate
+requests it would send (without the token), makes no network call, and exits `0`.
+`-ExpectedBodySha256` is mandatory for the dry run as well as for `-Apply`.
 
 ```powershell
 pwsh -NoProfile -File scripts/deploy-telemetry-prebuilt.ps1 `
   -ProjectRef '<project-ref>' `
   -EnvelopePath $envFile `
   -ExpectedSha256 '1f059e4051226ff163823c203ad01c175eeab08671ade813385541ee6558f233' `
-  -ExpectedBytes 825942
+  -ExpectedBytes 825942 `
+  -ExpectedBodySha256 '5c79941267241b77577a0a00b59fce2ce89a88db546f9246c39ecfdd06d151dd'
 ```
 
 The dry run prints:
 
 1. `GET https://api.supabase.com/v1/projects/<project-ref>/functions/telemetry-ingest`
-   to record the current function version before deploying.
-2. `POST https://api.supabase.com/v1/projects/<project-ref>/functions?slug=telemetry-ingest&name=telemetry-ingest&verify_jwt=false&entrypoint_path=file:///work/supabase/functions/telemetry-ingest/index.ts&ezbr_sha256=<sha>`
+   to read the current function record before deploying.
+2. Both candidate deploy requests, without choosing between them:
+   - Create candidate: `POST https://api.supabase.com/v1/projects/<project-ref>/functions?slug=telemetry-ingest&name=telemetry-ingest&verify_jwt=false&entrypoint_path=file:///work/supabase/functions/telemetry-ingest/index.ts&ezbr_sha256=<sha>`
+   - Update candidate: `PATCH https://api.supabase.com/v1/projects/<project-ref>/functions/telemetry-ingest?name=telemetry-ingest&verify_jwt=false&entrypoint_path=file:///work/supabase/functions/telemetry-ingest/index.ts&ezbr_sha256=<sha>`
    with `Content-Type: application/vnd.denoland.eszip` and the envelope bytes.
-3. A record readback, a stored-body readback, and an unauthenticated runtime refusal
-   probe.
+3. A record readback, a stored-body download (`Accept: application/octet-stream`),
+   and an unauthenticated runtime refusal probe.
 
-Check that the printed URL contains `telemetry-ingest`, `verify_jwt=false`, the
-`file:///work/supabase/functions/telemetry-ingest/index.ts` entrypoint, and the
-expected `ezbr_sha256`. Check that no token value appears in the output.
+The dry run states that the route is chosen only with `-Apply`, from the Request 1
+status: 404 selects the create `POST`; 2xx selects the update `PATCH`; any other
+status fails. Check that each printed URL contains `telemetry-ingest`,
+`verify_jwt=false`, the `file:///work/supabase/functions/telemetry-ingest/index.ts`
+entrypoint, and the expected `ezbr_sha256`. Check that each printed request shows
+the exact `Accept` header and that Management API requests show redirects are not
+followed. Check that no token value appears in the output.
 
 ### 3. Record the current function version, then upload
 
 Set `SUPABASE_ACCESS_TOKEN` in the current shell without writing it to a file or
-command line, then run with `-Apply`. Passing `-ExpectedBodySha256` is recommended:
-it makes the script fail if the stored body digest is not the recorded raw-bundle
-digest.
+command line, then run with `-Apply`. `-ExpectedBodySha256` is mandatory: the script
+fails if the downloaded stored-body digest is not the recorded raw-bundle digest.
 
 ```powershell
 # Set SUPABASE_ACCESS_TOKEN through your normal secret-handling mechanism.
@@ -129,20 +149,30 @@ pwsh -NoProfile -File scripts/deploy-telemetry-prebuilt.ps1 `
 
 What the script does, in order:
 
-1. Requires `SUPABASE_ACCESS_TOKEN`; fails with a one-line reason if absent.
-2. Re-validates arguments and the local envelope size and SHA-256.
-3. `GET`s the function record and prints the current version. Record this line
-   (for example `Current function version: 3`) in the change record together with
-   the envelope digest pair and the timestamp. If the function is absent it prints
-   `Current function version: none (function absent, HTTP 404)`, meaning there is no
-   earlier function version to roll back to.
-4. `POST`s the exact envelope bytes to the update URL above with
-   `Content-Type: application/vnd.denoland.eszip` and requires a 2xx response.
+1. Requires `SUPABASE_ACCESS_TOKEN`; fails with a one-line reason if absent or if it
+   contains whitespace or control characters.
+2. Validates all arguments and reads the local envelope once into memory with
+   `[System.IO.File]::ReadAllBytes`. It checks `LongLength` and computes
+   `SHA256.HashData` on that single buffer, and later uploads that exact `byte[]`.
+3. `GET`s the function record. A 404 prints
+   `Current function version: none (function absent, HTTP 404)` and selects the
+   create route (`POST`). A 2xx prints the current version, for example
+   `Current function version: 3 (recorded for the audit trail only)`, and selects
+   the update route (`PATCH`). Record that line together with the envelope digest
+   pair and the timestamp; the version number is recorded for the audit trail only
+   and is not a rollback control. Any other status fails.
+4. Deploys the exact envelope bytes on the selected route:
+   - 404 branch: `POST https://api.supabase.com/v1/projects/<project-ref>/functions?slug=telemetry-ingest&name=telemetry-ingest&verify_jwt=false&entrypoint_path=file:///work/supabase/functions/telemetry-ingest/index.ts&ezbr_sha256=<sha>`
+   - 2xx branch: `PATCH https://api.supabase.com/v1/projects/<project-ref>/functions/telemetry-ingest?name=telemetry-ingest&verify_jwt=false&entrypoint_path=file:///work/supabase/functions/telemetry-ingest/index.ts&ezbr_sha256=<sha>`
+
+   Both use the same body (`application/vnd.denoland.eszip` with the envelope bytes)
+   and require a 2xx response.
 5. `GET`s the function record and requires `ezbr_sha256` to equal the expected
    envelope SHA-256.
-6. `GET`s `.../functions/telemetry-ingest/body` into a temporary file, prints the
-   stored body's byte count and SHA-256, requires it to equal
-   `-ExpectedBodySha256` when supplied, and deletes the temporary file.
+6. `GET`s `.../functions/telemetry-ingest/body` with `Accept: application/octet-stream`
+   into memory (no temp file), hashes the downloaded bytes in memory, prints the
+   stored body's byte count and SHA-256, and requires it to equal the mandatory
+   `-ExpectedBodySha256`.
 7. Sends one unauthenticated `POST {}` to
    `https://<project-ref>.supabase.co/functions/v1/telemetry-ingest` and requires
    HTTP `401` with the exact body `{"error":"unauthorized"}`.
@@ -158,11 +188,12 @@ From the `-Apply` output, confirm both:
 - `Record readback: ezbr_sha256=1f059e40...f233 (matches)` — the provider's stored
   metadata names the envelope that was uploaded.
 - `Stored body: 5697390 bytes, SHA-256 5c79941267241b77577a0a00b59fce2ce89a88db546f9246c39ecfdd06d151dd`
-  — the stored body is the recorded raw ESZIP bundle. If `-ExpectedBodySha256` was
-  not supplied, compare this printed value manually before continuing.
+  — the stored body is the recorded raw ESZIP bundle.
 
-A metadata match alone is not enough; the body readback is a separate check because
-the stored body is the raw bundle rather than the compressed envelope.
+Both checks are enforced by the script: `-ExpectedBodySha256` is mandatory, so a
+missing or mismatched stored-body digest exits non-zero. A metadata match alone is
+not enough; the body readback is a separate check because the stored body is the raw
+bundle rather than the compressed envelope.
 
 ### 5. Runtime checks
 
@@ -186,6 +217,11 @@ remaining checks manually as needed:
 
    Require HTTP `401` with body `{"error":"unauthorized"}`.
 
+   For both no-token and wrong-token checks, require the handler's exact body, not
+   merely HTTP `401`: if `verify_jwt` is left on, Supabase's gateway returns HTTP
+   `401` with its own body (for example `{"code":401,"message":"Missing authorization header"}`),
+   which is distinguishable from the handler's `{"error":"unauthorized"}`.
+
 3. **One valid submission only if the operator intends a real row.** A valid
    submission writes a row to `telemetry_events`. Do not send one merely as a
    connectivity poke if the project must stay row-free. If a real test row is
@@ -196,9 +232,11 @@ remaining checks manually as needed:
    `active_days_in_window`). Require HTTP `204` and then check that exactly one
    matching row exists.
 
-An unknown field sent with a valid token is rejected with HTTP `400` and
-`{"error":"Unknown field: <name>"}`; this was verified in the proof and is a useful
-non-writing sanity check when the operator wants one.
+An unknown field sent with a valid token and with `"schema_version": 1` in the JSON
+body is rejected with HTTP `400` and `{"error":"Unknown field: <name>"}`; a body
+without `"schema_version": 1` is rejected first with HTTP `400` and
+`{"error":"Unsupported schema version"}`. The unknown-field rejection was verified
+in the proof and is a useful non-writing sanity check when the operator wants one.
 
 ### 6. What each failure means
 
@@ -208,13 +246,15 @@ The script prints one line to standard error and exits non-zero on any failure.
 |---|---|
 | Envelope size or SHA-256 mismatch | Wrong, truncated, or altered local file. No network request was made. Re-obtain or rebuild the envelope and re-verify its pinned digests. |
 | `SUPABASE_ACCESS_TOKEN` missing with `-Apply` | Set the environment variable in the operator's shell; nothing was sent or changed. |
-| Management API `401`/`403` on the version read or upload | Missing, invalid, expired, or insufficient token. Nothing was deployed; check the token without printing it. |
+| `SUPABASE_ACCESS_TOKEN` contains whitespace or control characters | The value is malformed or contains an injection attempt. The script refuses before sending; fix the environment value without printing it. |
+| Management API `401`/`403` on the record read or upload | Missing, invalid, expired, or insufficient token. Nothing was deployed; check the token without printing it. |
 | Management API `3xx` | Redirects are deliberately not followed. Inspect the URL and project ref; do not blindly follow. |
+| First record read status other than 2xx or 404 | Could not determine whether to create or update. Check the token, project ref, and provider status; nothing was deployed. |
 | Non-2xx upload response | `4xx` usually means wrong project ref, URL, parameters, or content type. `5xx` may be transient provider trouble or a project still coming up after restore. Do not assume success; read the function record before deciding whether to retry. |
 | Record readback lacks or mismatches `ezbr_sha256` | The provider record does not name the uploaded envelope. Do not route traffic to it; follow rollback and investigate. |
 | Stored body byte count or SHA-256 mismatch | The stored body is not the recorded raw ESZIP bundle. Do not run ingestion tests; follow rollback. |
-| Runtime probe not `401`, or body differs from `{"error":"unauthorized"}` | A `404` with a platform `NOT_FOUND` body usually means the function slug is absent or the URL is wrong. `200`/`400` can mean token checking is not required (`TELEMETRY_REQUIRE_TOKEN` disabled) or platform JWT verification is on (`verify_jwt` not false). `503` with `rate limiter unavailable` means strict rate limiting is on and Upstash is not configured or not reachable. Check the function settings and runtime logs. |
-| Valid submission returns `400` | Payload validation rejection; read the JSON error (for example unknown field or schema version). |
+| Runtime probe not `401`, or body differs from `{"error":"unauthorized"}` | A `404` with a platform `NOT_FOUND` body usually means the function slug is absent or the URL is wrong. With `verify_jwt` left on, the Supabase gateway returns HTTP `401` with its own body (for example `{"code":401,"message":"Missing authorization header"}`), distinguishable from the handler's `{"error":"unauthorized"}`; fix the `verify_jwt` function setting. On this unauthenticated probe, auth is checked before quotas, so a `503` with `rate limiter unavailable` there means token enforcement is off (`TELEMETRY_REQUIRE_TOKEN` disabled) and the strict limiter is active without a working Upstash configuration; if token enforcement is on, the probe returns `401` before quotas run. A `400` with `Unsupported schema version` can mean token enforcement is off and the empty probe reached payload validation; a `200`/`204` would also mean missing-token auth was not enforced. Check the function settings and runtime logs. |
+| Valid submission returns `400` | Payload validation rejection; read the JSON error (for example unknown field with `schema_version` 1, or schema version). |
 | Valid submission returns `503` `rate limiter unavailable` | Strict rate limiter is active and Upstash is missing or failing; fix the limiter configuration rather than disabling strictness in production. |
 | Valid submission returns `429` | Quota exceeded (global per-minute/day or per-IP per-minute). |
 | Valid submission returns `500` | Handler database insert failed, often PostgREST readiness after a restore (see below). Check rows and REST readiness before retrying. |
@@ -223,22 +263,31 @@ The script prints one line to standard error and exits non-zero on any failure.
 
 Before any deploy, note the `Current function version` line printed by the script
 (or `none (function absent, HTTP 404)` for a first deploy) together with the
-envelope's `ezbr_sha256` and raw bundle SHA-256 in the change record.
+envelope's `ezbr_sha256` and raw bundle SHA-256 in the change record. The version
+number is recorded for the audit trail only: Supabase Edge Functions do not provide
+a restore-by-version control, and each deploy overwrites the active bundle and
+increments the version counter.
 
-To roll back, use whichever of these is available:
+To roll back, use one of these real paths:
 
-- **Redeploy the previously recorded envelope.** Run the same procedure with the
-  previous envelope file and its previously recorded `-ExpectedSha256`,
-  `-ExpectedBytes`, and `-ExpectedBodySha256`. This is why both digest pairs must be
-  recorded before each deploy.
-- **Restore the previous function version.** Use Supabase's function version
-  controls with the version number recorded before the deploy, then verify the
-  restored function with the no-token `401` probe and, if appropriate, a record and
-  body readback.
+- **Redeploy a retained previous envelope through this script.** Run the same
+  procedure with the previous envelope file and its previously recorded
+  `-ExpectedSha256`, `-ExpectedBytes`, and `-ExpectedBodySha256`. Because the
+  function already exists, the Step 1 `GET` returns 2xx and the script selects the
+  update route (`PATCH`). This is why both digest pairs must be recorded before
+  each deploy. Remember that the update route is not yet proven (see below).
+- **Cutting over from a stock-CLI deploy with no previous envelope: redeploy the
+  previous known-good commit with the existing
+  `scripts/deploy-0077-telemetry.ps1`.** When the prior deploy was the stock
+  source-bundling CLI path, no previous `.ezbr` envelope exists to redeploy; use the
+  existing `deploy-0077-telemetry.ps1` procedure from the previous known-good commit
+  (or an equivalent restore of that commit) to redeploy the source-bundled function,
+  then verify the no-token `401` probe and, if appropriate, a record and body
+  readback.
 
 Rollback has not been exercised in the proof. If the previous envelope was never
-retained and the function version has since been overwritten, rollback depends on
-the owner's retention decision in the open item above.
+retained and no previous known-good commit is available, rollback depends on the
+owner's retention decision in the open item above.
 
 ## Required settings and rate limiter
 
@@ -253,8 +302,9 @@ Settings read by `supabase/functions/telemetry-ingest/handler.ts` and the functi
 | `TELEMETRY_INGEST_TOKEN` | Current accepted ingest token. Set it explicitly in production; do not rely on the handler's built-in fallback when unset. |
 | `TELEMETRY_INGEST_TOKEN_PREV` | Optional comma-separated previous token(s), at most two, for rotation. |
 | `TELEMETRY_REQUIRE_TOKEN` | Must be `true` in production so missing tokens are refused with `401`. Setting `false`, `0`, or `optional` permits missing-token requests; do not use that in production. When unset, the handler defaults to required. |
-| `LEDGERFUL_TELEMETRY_STRICT` | Leave unset or truthy in production. Strict is the default; `false`/`0` only soft-fails when `ENVIRONMENT` is `development`, `dev`, or `local`. **Never set the soft-fail pair in production.** |
+| `LEDGERFUL_TELEMETRY_STRICT` | Leave unset or truthy in production. Strict is the default; `false`/`0` only soft-fails when `ENVIRONMENT` (or its `DENO_ENV` fallback when `ENVIRONMENT` is unset) is `development`, `dev`, or `local`. **Never set the soft-fail pair in production.** |
 | `ENVIRONMENT` | Leave as production/unset in production. `development`/`dev`/`local` combined with strict off enables the non-production soft-fail. |
+| `DENO_ENV` | Fallback checked by the handler only when `ENVIRONMENT` is unset; the same `development`/`dev`/`local` values combined with strict off enable the non-production soft-fail. Never use that combination in production. |
 | `UPSTASH_REDIS_REST_URL` | Upstash REST endpoint for the strict rate limiter. Required in production. |
 | `UPSTASH_REDIS_REST_TOKEN` | Upstash REST token. Required in production; never print or store it. |
 | `SUPABASE_SERVICE_ROLE_KEY` / `SERVICE_ROLE_KEY` | Database insert credentials. The handler prefers the platform-injected `SUPABASE_SERVICE_ROLE_KEY` and falls back to `SERVICE_ROLE_KEY`. |
@@ -262,9 +312,10 @@ Settings read by `supabase/functions/telemetry-ingest/handler.ts` and the functi
 With strict rate limiting active (the production requirement), the handler returns
 `503 {"error":"rate limiter unavailable"}` when the limiter is not configured or an
 Upstash call fails. In a development environment only, setting
-`LEDGERFUL_TELEMETRY_STRICT=false` and `ENVIRONMENT=development` allows requests to
-proceed without the limiter; that soft-fail was used on the personal test project
-only because it has no rate-limiter service. Do not copy that pair to production.
+`LEDGERFUL_TELEMETRY_STRICT=false` and `ENVIRONMENT=development` (or `DENO_ENV`
+fallback when `ENVIRONMENT` is unset) allows requests to proceed without the
+limiter; that soft-fail was used on the personal test project only because it has no
+rate-limiter service. Do not copy that pair to production.
 
 ## Readiness caveat after a project restore
 
@@ -282,6 +333,10 @@ confirm whether the client retries before relying on automatic recovery.
 
 - The product project. It was never called, and its ref must only be supplied by
   the operator as a parameter.
+- Update route (PATCH): not yet proven. The create route (`POST .../functions?slug=...`)
+  was proven on a personal test project; the update route
+  (`PATCH .../functions/telemetry-ingest?...`) has not been exercised and is
+  recorded here as NOT YET PROVEN unless this line is later replaced with evidence.
 - The rate limiter on the managed runtime. The personal test project had no Upstash
   service; the soft-fail pair was used, so strict `503` and quota paths were not
   exercised there.
@@ -290,8 +345,8 @@ confirm whether the client retries before relying on automatic recovery.
   that is a personal-project result only.
 - The managed source bundler's lock enforcement. This procedure avoids that path
   rather than proving it.
-- Rollback, either by redeploying a previous envelope or restoring a previous
-  function version.
+- Rollback, either by redeploying a previous envelope through the update route or by
+  redeploying a previous known-good commit with the existing CLI deploy script.
 - Durability of the envelope: the proof artifact expires (see the open item).
 
 ## Evidence
