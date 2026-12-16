@@ -6,6 +6,7 @@ import { fetchDashboardData } from "./data";
 import { SESSION_INVALID_EVENT } from "./events";
 import { fetchGraph } from "./graph-data";
 import { fetchLedgerEntry } from "./ledger-data";
+import { fetchProjects } from "./projects";
 import {
   getAuthToken,
   resetInMemoryToken,
@@ -514,6 +515,61 @@ describe("domain wrappers with fallback", () => {
     const result = await fetchDashboardData();
     expect(result.source).toBe("mock");
     expect(result.data.health.score).toBe(65);
+  });
+
+  it("keeps an all-zero live snapshot as source=live, never mock, when the flag is unset", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        project_id: "repo",
+        overall_risk: "low",
+        pending_transactions: 0,
+        unaudited_drift: 0,
+        indexed_documents: 0,
+        graph_nodes: 0,
+        graph_edges: 0,
+        last_audit: null,
+        top_hotspots: [],
+        recent_changes: [],
+      }),
+    } as Response);
+    const result = await fetchDashboardData();
+    expect(result.source).toBe("live");
+    expect(result.data.recentChanges).toEqual([]);
+    expect(result.data.health.pendingCount).toBe(0);
+    expect(result.data.health.driftCount).toBe(0);
+    expect(result.data.health.gateClean).toBe(true);
+  });
+
+  it("maps last_scan_at to lastScanAt and keeps null as null", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => [
+        {
+          id: "repo",
+          name: "repo",
+          path: "C:\\dev\\repo",
+          status: "healthy",
+          health_score: 100,
+          last_scan_at: "2026-12-14T10:00:00Z",
+          validation_warnings: [],
+        },
+        {
+          id: "sibling",
+          name: "sibling",
+          path: "C:\\dev\\sibling",
+          status: "healthy",
+          health_score: 100,
+          last_scan_at: null,
+          validation_warnings: [],
+        },
+      ],
+    } as Response);
+    const result = await fetchProjects();
+    expect(result.source).toBe("live");
+    expect(result.data.map((p) => p.lastScanAt)).toEqual(["2026-12-14T10:00:00Z", null]);
   });
 
   it("returns undefined with source=unavailable for a 404 ledger entry", async () => {

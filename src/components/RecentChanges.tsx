@@ -7,24 +7,35 @@ import { ArrowRight } from "lucide-react";
 
 interface RecentChangesProps {
   changes: RecentChange[];
+  /** While true the empty-state sentence and the count are not rendered. */
+  loading?: boolean;
 }
 
-export function RecentChanges({ changes }: RecentChangesProps) {
+export function RecentChanges({ changes, loading = false }: RecentChangesProps) {
   return (
     <section className="bg-[var(--color-surface-alt)] border border-[var(--color-border)] rounded-lg p-6">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-[1rem] font-semibold text-[var(--color-text-primary)]">
           Recent Changes (7d)
         </h2>
-        <span className="text-sm text-[var(--color-text-muted)]">
-          {changes.length} shown
-        </span>
+        {!loading && (
+          <span className="text-sm text-[var(--color-text-muted)]">
+            {changes.length} shown
+          </span>
+        )}
       </div>
 
       {changes.length === 0 ? (
-        <p className="text-sm text-[var(--color-text-secondary)]">
-          No changes in the last 7 days.
-        </p>
+        loading ? null : (
+          <>
+            <p className="text-sm text-[var(--color-text-secondary)]">
+              No changes in the last 7 days.
+            </p>
+            <p className="mt-1 text-sm text-[var(--color-text-muted)]">
+              Older activity is on the Changes page, where the window can be widened.
+            </p>
+          </>
+        )
       ) : (
         <ul className="divide-y divide-[var(--color-border-muted)]" role="list">
           {changes.map((change) => (
