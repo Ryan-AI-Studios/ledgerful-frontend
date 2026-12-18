@@ -18,7 +18,7 @@
     "contract:generate": "node scripts/gen-api-types.mjs",
     "contract:check": "npm run contract:generate && git diff --exit-code src/lib/api/generated.d.ts && node scripts/check-wire-interfaces.mjs",
     "test:telemetry-ingest": "cd supabase/functions/telemetry-ingest && deno test --frozen --config=deno.json --lock=deno.lock --allow-env handler_test.ts",
-    "check:telemetry-ingest-pins": "node --test scripts/check-telemetry-ingest-pins.test.mjs && node scripts/check-telemetry-ingest-pins.mjs",
+    "check:telemetry-ingest-pins": "node --test scripts/telemetry-pin-fixtures.mjs && node scripts/check-telemetry-ingest-pins.mjs",
     "provenance:check": "node scripts/provenance-check.mjs",
     "provenance:check:new": "node scripts/provenance-check.mjs --new-only"
   },

@@ -34,6 +34,42 @@ const expectedNpmIntegrities = Object.freeze({
   "ws@8.23.2": "sha512-k8Zc7HsqpROHbKpQHKLrwhmxCjtQjinQaM0+9KTmMvwl+kKvLKS3DZWvJYcBVcc1bRX0lo9T0zgVwmmclQ9V7g==",
 });
 const expectedNpmPackageIds = Object.freeze(Object.keys(expectedNpmIntegrities));
+const expectedNpmDependencies = Object.freeze({
+  "@supabase/auth-js@2.68.0": Object.freeze(["@supabase/node-fetch@2.6.15"]),
+  "@supabase/functions-js@2.4.4": Object.freeze(["@supabase/node-fetch@2.6.15"]),
+  "@supabase/node-fetch@2.6.15": Object.freeze(["whatwg-url@5.0.0"]),
+  "@supabase/postgrest-js@1.19.2": Object.freeze(["@supabase/node-fetch@2.6.15"]),
+  "@supabase/realtime-js@2.11.2": Object.freeze([
+    "@supabase/node-fetch@2.6.15",
+    "@types/phoenix@1.6.8",
+    "@types/ws@8.18.2",
+    "ws@8.23.2",
+  ]),
+  "@supabase/storage-js@2.7.1": Object.freeze(["@supabase/node-fetch@2.6.15"]),
+  "@supabase/supabase-js@2.49.1": Object.freeze([
+    "@supabase/auth-js@2.68.0",
+    "@supabase/functions-js@2.4.4",
+    "@supabase/node-fetch@2.6.15",
+    "@supabase/postgrest-js@1.19.2",
+    "@supabase/realtime-js@2.11.2",
+    "@supabase/storage-js@2.7.1",
+  ]),
+  "@types/node@26.6.12": Object.freeze(["undici-types@8.9.0"]),
+  "@types/phoenix@1.6.8": Object.freeze([]),
+  "@types/ws@8.18.2": Object.freeze(["@types/node@26.6.12"]),
+  "tr46@0.0.3": Object.freeze([]),
+  "undici-types@8.9.0": Object.freeze([]),
+  "webidl-conversions@3.0.1": Object.freeze([]),
+  "whatwg-url@5.0.0": Object.freeze(["tr46@0.0.3", "webidl-conversions@3.0.1"]),
+  "ws@8.23.2": Object.freeze([]),
+});
+const expectedNpmPackageFields = Object.freeze([
+  "name",
+  "version",
+  "dependencies",
+  "registryUrl",
+  "localPath",
+]);
 
 const expectedRemoteDigests = Object.freeze({
   "https://deno.land/std@0.224.0/assert/_constants.ts": "a271e8ef5a573f1df8e822a6eb9d09df064ad66a4390f21b3e31f820a38e0975",
@@ -164,13 +200,30 @@ export function verifyLock(config, lock) {
   }
 }
 
+function splitNpmPackageId(id) {
+  const separator = id.lastIndexOf("@");
+  return { name: id.slice(0, separator), version: id.slice(separator + 1) };
+}
+
+function isGraphDependency(dependency) {
+  return isRecord(dependency) && typeof dependency.specifier === "string" &&
+    isRecord(dependency.code) && typeof dependency.code.specifier === "string";
+}
+
+function hasNoDependencies(graphModule) {
+  return graphModule.dependencies === undefined ||
+    (Array.isArray(graphModule.dependencies) && graphModule.dependencies.length === 0);
+}
+
 export function verifyProductionGraph(graph, lock) {
   const index = new URL("index.ts", functionRoot).href;
   const handler = new URL("handler.ts", functionRoot).href;
+  // Deno's resolved info graph lists only the entrypoint, the local handler,
+  // and the one SDK npm module; transitive packages live in npmPackages.
   const expectedModuleSpecifiers = new Set([
     index,
     handler,
-    ...expectedNpmPackageIds.map((id) => `npm:/${id}`),
+    sdkModuleSpecifier,
   ]);
   requirePin(isRecord(graph) && graph.version === 1 && Array.isArray(graph.roots) &&
     graph.roots.length === 1 && graph.roots[0] === index &&
@@ -179,21 +232,28 @@ export function verifyProductionGraph(graph, lock) {
 
   const redirects = graph.redirects === undefined ? {} : graph.redirects;
   const modules = new Map(graph.modules.map((graphModule) => [graphModule?.specifier, graphModule]));
-  requirePin(isRecord(redirects) && modules.size === graph.modules.length &&
+  requirePin(modules.size === graph.modules.length &&
     modules.size === expectedModuleSpecifiers.size &&
     [...modules.keys()].every((specifier) => expectedModuleSpecifiers.has(specifier)),
   "Unexpected production module or redirect table");
+  requirePin(isRecord(redirects), "Unexpected production redirect table in Deno graph");
   for (const [from, to] of Object.entries(redirects)) {
     requirePin(isExpectedNpmRedirect(from, to),
       `Unexpected production redirect in Deno graph: ${from}`);
   }
+  requirePin(hasExactKeys(redirects, [sdkSpecifier]) &&
+    redirects[sdkSpecifier] === sdkModuleSpecifier,
+  "Unexpected production redirect table in Deno graph");
+
   const entry = modules.get(index);
   const handlerModule = modules.get(handler);
   const imports = entry?.dependencies;
   requirePin(entry?.kind === "esm" && handlerModule?.kind === "esm" &&
-    (handlerModule.dependencies?.length ?? 0) === 0 &&
+    hasNoDependencies(handlerModule) &&
     Array.isArray(imports) && imports.length === 2 &&
-    imports.some((item) => item.specifier === "./handler.ts" && item.code?.specifier === handler),
+    imports.every(isGraphDependency) &&
+    imports.filter((item) => item.specifier === "./handler.ts" &&
+      item.code.specifier === handler).length === 1,
   "Unexpected effective imports in the telemetry entrypoint or handler");
   const sdkRequest = imports.find((item) => item.specifier === sdkName)?.code?.specifier;
   requirePin(sdkRequest === sdkSpecifier || sdkRequest === sdkModuleSpecifier,
@@ -201,22 +261,28 @@ export function verifyProductionGraph(graph, lock) {
   const sdkModule = resolveNpmModule(sdkRequest, redirects, modules);
   requirePin(sdkModule?.specifier === sdkModuleSpecifier && sdkModule.kind === "npm" &&
     sdkModule.npmPackage === sdkPackage, "SDK alias did not resolve to the pinned npm module");
+  requirePin(hasNoDependencies(sdkModule),
+    "Unexpected dependencies on the pinned SDK module in the production graph");
+  requirePin(!mentionsNativeWebSocketPackage(sdkModule),
+    `Unexpected native WebSocket addon in the production graph: ${sdkPackage}`);
 
-  for (const graphModule of graph.modules) {
-    if (graphModule.specifier === index || graphModule.specifier === handler) continue;
-    requirePin(graphModule.kind === "npm" &&
-      expectedNpmPackageIds.includes(graphModule.npmPackage) &&
-      graphModule.specifier === `npm:/${graphModule.npmPackage}` &&
-      !mentionsNativeWebSocketPackage(graphModule),
-      "Unexpected non-npm, unpinned, or native module in the production graph");
-  }
   requirePin(hasExactKeys(graph.npmPackages, expectedNpmPackageIds),
     "Unexpected npm package set in the production graph");
   for (const [id, pkg] of Object.entries(graph.npmPackages)) {
-    requirePin(isRecord(pkg) && pkg.registryUrl === npmRegistry && Object.hasOwn(lock.npm, id),
-      `Production npm package not accounted for by the registry lock: ${id}`);
+    requirePin(isRecord(pkg) && pkg.registryUrl === npmRegistry &&
+      isRecord(lock) && isRecord(lock.npm) && Object.hasOwn(lock.npm, id),
+    `Production npm package not accounted for by the registry lock: ${id}`);
     requirePin(!nativeWebSocketPackages.test(id) && !mentionsNativeWebSocketPackage(pkg),
       `Unexpected native WebSocket addon in the production graph: ${id}`);
+    const expectedDependencies = expectedNpmDependencies[id];
+    const { name, version } = splitNpmPackageId(id);
+    requirePin(hasExactKeys(pkg, expectedNpmPackageFields) &&
+      pkg.name === name && pkg.version === version &&
+      typeof pkg.localPath === "string" && pkg.localPath.length > 0 &&
+      Array.isArray(pkg.dependencies) &&
+      pkg.dependencies.length === expectedDependencies.length &&
+      expectedDependencies.every((dependency) => pkg.dependencies.includes(dependency)),
+    `Production npm package does not match the pinned dependency graph: ${id}`);
   }
 }
 
