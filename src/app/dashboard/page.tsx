@@ -7,6 +7,7 @@ import { fetchDashboardData } from "@/lib/data";
 import { useProject } from "@/lib/ProjectContext";
 import { useDaemonStatusDetail } from "@/lib/DaemonStatusContext";
 import { mergeHealthWithDaemonEvent } from "@/lib/health-score";
+import { hasLiveScanRecord, isFirstRun } from "@/lib/dashboard-state";
 import { PageLayout } from "@/components/PageLayout";
 import { HeroCard } from "@/components/HeroCard";
 import { RecentChanges } from "@/components/RecentChanges";
@@ -38,13 +39,15 @@ const SSE_EMPTY_HEALTH_BASE: ProjectHealth = {
 };
 
 export default function DashboardPage() {
-  const { project, allProjects, isLoaded } = useProject();
+  const { project, allProjects, isLoaded, projectsSource } = useProject();
+  const liveScanRecord = hasLiveScanRecord(allProjects, projectsSource);
   return (
     <DashboardContent
       key={project.id}
       projectId={project.id}
       hasProjects={allProjects.length > 0}
       isLoaded={isLoaded}
+      liveScanRecord={liveScanRecord}
     />
   );
 }
@@ -53,10 +56,12 @@ function DashboardContent({
   projectId,
   hasProjects,
   isLoaded,
+  liveScanRecord,
 }: {
   projectId: string;
   hasProjects: boolean;
   isLoaded: boolean;
+  liveScanRecord: boolean;
 }) {
   const [state, setState] = useState<DashboardState>({ status: "loading" });
   const [explainOpen, setExplainOpen] = useState(false);
@@ -87,13 +92,9 @@ function DashboardContent({
     fetchDashboardData(projectId)
       .then((result) => {
         const { data, source } = result;
-        // Empty/init: no changes and clean gate posture — not score===100
-        // (score is UI-derived and must not gate onboarding UX).
-        const isEmpty =
-          data.recentChanges.length === 0 &&
-          data.health.pendingCount === 0 &&
-          data.health.driftCount === 0;
-        if (isEmpty) {
+        // First run: no changes, a clean gate and no live scan record. The score
+        // is UI-derived and must not gate the onboarding UX.
+        if (isFirstRun(data, liveScanRecord)) {
           setState({ status: "empty", source });
         } else {
           setState({ status: "ready", data, source });
@@ -106,7 +107,7 @@ function DashboardContent({
             "Could not load dashboard data. The Ledgerful daemon may not be running.",
         });
       });
-  }, [projectId, hasProjects]);
+  }, [projectId, hasProjects, liveScanRecord]);
 
   useEffect(() => {
     load();
@@ -162,7 +163,7 @@ function DashboardContent({
           <>
             <HeroSkeleton />
             <div className="mt-6">
-              <RecentChanges changes={[]} />
+              <RecentChanges changes={[]} loading />
             </div>
           </>
         )}
