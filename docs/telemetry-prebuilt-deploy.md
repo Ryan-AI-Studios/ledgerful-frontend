@@ -61,9 +61,9 @@ previous known-good envelope is available, stop before overwriting the working
 deployment and require a separately verified recovery plan. A first deploy (the
 function is absent) has no previous version to retain or roll back to.
 
-Do not use the stock CLI or the old `scripts/deploy-0077-telemetry.ps1` as a
-fallback or recovery path: that script can set token enforcement to false by
-default, replace the ingest token, and run database migrations.
+The retired `scripts/deploy-0077-telemetry.ps1` now stops without making
+changes. Never use an older copy or the stock CLI for recovery. The old script
+could disable token enforcement, replace the ingest token and run migrations.
 
 ### Operator prerequisites
 
@@ -293,7 +293,9 @@ The script prints one line to standard error and exits non-zero on any failure.
 | Envelope size or SHA-256 mismatch | Wrong, truncated, or altered local file. No network request was made. Re-obtain the verified local copy from the owner and re-verify it against `SHA256SUMS` and its pinned digests. |
 | `SUPABASE_ACCESS_TOKEN` missing with `-Apply` | Set the environment variable in the operator's shell; nothing was sent or changed. |
 | `SUPABASE_ACCESS_TOKEN` contains whitespace or control characters | The value is malformed or contains an injection attempt. The script refuses before sending; fix the environment value without printing it. |
-| Management API `401`/`403` on the record read or upload | Missing, invalid, expired, or insufficient token. Nothing was deployed; check the token without printing it. |
+| Management API `401`/`403` on the initial record lookup | The script stopped before uploading. Check the token and project permissions without printing the token. |
+| Management API `401`/`403` on upload | The API refused the upload. Check the target and credentials before retrying. |
+| Management API `401`/`403` on a record or stored-body readback after upload | The active function may already have changed. Treat the deployment as unverified. Restore read access, reconcile the active version and digests, and follow Step 7 if recovery is needed. |
 | Management API `3xx` | Redirects are deliberately not followed. Inspect the URL and project ref; do not blindly follow. |
 | First record read status other than 2xx or 404 | Could not determine whether to create or update. Check the token, project ref, and provider status; nothing was deployed. |
 | Non-2xx upload response | `4xx` usually means wrong project ref, URL, parameters, or content type. `5xx` may be transient provider trouble or a project still coming up after restore. Do not assume success; read the function record before deciding whether to retry. |
@@ -345,9 +347,9 @@ authorized redeploy of a retained previous validated envelope through
    exact `{"error":"unauthorized"}` body), and reconfirm token enforcement is
    `true` on the intended project. The rollback is not complete until these pass.
 
-Do not use the stock CLI or the old `scripts/deploy-0077-telemetry.ps1` for
-rollback, including from older commits: that script can set token enforcement to
-false by default, replace the ingest token, and run database migrations. The
+Never roll back with the stock CLI or an older copy of
+`scripts/deploy-0077-telemetry.ps1`. Earlier copies could reset credentials
+and apply migrations. The
 prebuilt deploy script does not read or verify token-enforcement settings, does
 not run the wrong-token check, and cannot guarantee that a rollback is safe or
 successful. Rollback has not been exercised in the proof, and the update route has
