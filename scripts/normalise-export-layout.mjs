@@ -26,7 +26,7 @@
  * artifact and lets `csp-parity` compare Windows and Linux byte-for-byte. It is
  * a no-op on Linux and on any tree that is already canonical.
  */
-import { readdir, rename, rm } from "node:fs/promises";
+import { lstat, readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 
@@ -54,7 +54,8 @@ async function canonicalise(directory, renames) {
   const base = path.basename(directory);
   const files = await collectFiles(directory, "", []);
 
-  for (const relative of files) {
+  // Validate this directory's complete plan before applying its first move.
+  const moves = files.map((relative) => {
     const canonical = `${base}.${relative.split("/").join(".")}`;
     if (!CANONICAL_SEGMENT_FILENAME.test(canonical)) {
       throw new Error(
@@ -64,12 +65,16 @@ async function canonicalise(directory, renames) {
         )} (would become ${canonical}).`,
       );
     }
-    const from = path.join(directory, relative);
-    const to = path.join(parent, canonical);
+    return {
+      from: path.join(directory, relative),
+      to: path.join(parent, canonical),
+    };
+  });
+  for (const move of moves) {
     // A previous build may have left the canonical file behind; replace it.
-    await rm(to, { force: true });
-    await rename(from, to);
-    renames.push({ from, to });
+    await rm(move.to, { force: true });
+    await rename(move.from, move.to);
+    renames.push(move);
   }
 
   // Every file below this directory was just moved out, so the directory (and
@@ -96,11 +101,20 @@ async function visit(directory, renames) {
  * @returns {Promise<Array<{ from: string, to: string }>>} renames performed
  */
 export async function normaliseExportLayout(outDir) {
+  const directory = path.normalize(outDir);
+  const root = path.resolve(directory);
+  if (path.basename(root).startsWith(MALFORMED_DIRECTORY)) {
+    throw new Error("normalise-export-layout: export root cannot be a segment payload directory.");
+  }
+  if (!(await lstat(root)).isDirectory()) {
+    throw new Error("normalise-export-layout: export root must be a non-symlink directory.");
+  }
+
   const renames = [];
-  await visit(outDir, renames);
+  await visit(directory, renames);
 
   if (renames.length > 0) {
-    const relative = (file) => path.relative(outDir, file).split(path.sep).join("/");
+    const relative = (file) => path.relative(directory, file).split(path.sep).join("/");
     console.log(
       `export-layout: normalised ${renames.length} segment payload path(s) ` +
         `(platform ${process.platform}); e.g. ${relative(renames[0].from)} -> ` +
