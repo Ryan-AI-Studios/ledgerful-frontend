@@ -7,7 +7,10 @@ current function record: `POST .../functions?slug=...` to create an absent funct
 (HTTP 404), or `PATCH .../functions/telemetry-ingest?...` to update an existing
 function (2xx); any other status from that first read fails. The script is dry-run by
 default and does not set or delete secrets, touch the database, or pause/restore the
-project.
+project. It also does not read or verify function settings, including token
+enforcement; confirming token enforcement on the intended project is a separate
+mandatory operator preflight, and a successful script run does not guarantee a safe
+rollback.
 
 ## Why
 
@@ -49,6 +52,19 @@ the verified envelope and its checksum manifest in a private local directory.
 Keep that directory intact. Do not commit its contents or record its location
 in the repository. The evidence section identifies the original build.
 
+### Previous known-good envelope before overwriting an existing deployment
+
+Before `-Apply` updates any existing, working deployment, including a cutover from
+the stock Supabase CLI source-bundling path, a previous validated envelope must be
+retained with its own independently recorded digests (see Step 7). If no such
+previous known-good envelope is available, stop before overwriting the working
+deployment and require a separately verified recovery plan. A first deploy (the
+function is absent) has no previous version to retain or roll back to.
+
+Do not use the stock CLI or the old `scripts/deploy-0077-telemetry.ps1` as a
+fallback or recovery path: that script can set token enforcement to false by
+default, replace the ingest token, and run database migrations.
+
 ### Operator prerequisites
 
 - PowerShell 7 (`pwsh`), and no network calls until the dry run passes.
@@ -66,6 +82,9 @@ in the repository. The evidence section identifies the original build.
 - A local copy of the verified envelope and its expected byte count and SHA-256, plus
   the expected raw-bundle SHA-256 for the stored-body readback. Both envelope and raw
   bundle digests are mandatory arguments (`-ExpectedSha256` and `-ExpectedBodySha256`).
+- Independent operator confirmation, not from this script, that token enforcement
+  is `true` on the intended project before any `-Apply`, including rollback (see
+  Step 3).
 - Supabase Management API network access for the operator's machine.
 
 ## Step-by-step
@@ -128,7 +147,27 @@ entrypoint, and the expected `ezbr_sha256`. Check that each printed request show
 the exact `Accept` header and that Management API requests show redirects are not
 followed. Check that no token value appears in the output.
 
-### 3. Record the current function version, then upload
+### 3. Mandatory preflight, record the current function version, then upload
+
+Before any `-Apply`, including a first deploy, an upgrade, or a rollback, perform
+this mandatory preflight:
+
+1. Confirm the intended project ref. The script requires an explicit project
+   ref and always targets the `telemetry-ingest` function.
+2. Independently confirm that token enforcement is `true` on the intended project:
+   `TELEMETRY_REQUIRE_TOKEN` must be explicitly `true` there (not `false`, `0`, or
+   `optional`, and not left to the handler default). Check this through the
+   project's approved settings or secret-management process, not with this script;
+   the script does not read, verify, or change settings. On an existing function,
+   an unauthenticated `POST {}` returning HTTP `401` with the handler's exact body
+   `{"error":"unauthorized"}` corroborates missing-token refusal, but it is not a
+   substitute for confirming the setting.
+3. If updating an existing working deployment, confirm a previous validated
+   envelope and its independent digests are retained as required above and in
+   Step 7. If not, including on a stock CLI cutover, stop before overwriting the
+   working deployment and require a separately verified recovery plan.
+
+If any preflight item cannot be confirmed, do not run `-Apply`.
 
 Set `SUPABASE_ACCESS_TOKEN` in the current shell without writing it to a file or
 command line, then run with `-Apply`. `-ExpectedBodySha256` is mandatory: the script
@@ -193,18 +232,21 @@ missing or mismatched stored-body digest exits non-zero. A metadata match alone 
 not enough; the body readback is a separate check because the stored body is the raw
 bundle rather than the compressed envelope.
 
-### 5. Runtime checks
+### 5. Mandatory post-deploy verification and runtime checks
 
-The script's final probe already confirms the no-token refusal. Complete the
-remaining checks manually as needed:
+After every `-Apply`, whether a deploy or a rollback, the verification in items 1
+and 2 is mandatory and must pass before the deployment is considered complete. The
+script's final probe covers only the no-token check; the wrong-token check must be
+run separately, and neither probe verifies the project's settings for you.
 
 1. **No token -> 401.** Already done by the script's final step:
    `POST https://<project-ref>.supabase.co/functions/v1/telemetry-ingest` with body
    `{}` and no token header must return HTTP `401` with body
-   `{"error":"unauthorized"}`.
+   `{"error":"unauthorized"}`. If the script exits non-zero at this probe, the
+   deployment has not passed verification.
 
-2. **Wrong token -> 401.** Using curl, send `{}` with the telemetry header set to a
-   deliberately wrong value:
+2. **Wrong token -> 401 (mandatory).** Using curl, send `{}` with the telemetry
+   header set to a deliberately wrong value:
 
    ```bash
    curl -sS -i -X POST "https://<project-ref>.supabase.co/functions/v1/telemetry-ingest" \
@@ -219,6 +261,12 @@ remaining checks manually as needed:
    merely HTTP `401`: if `verify_jwt` is left on, Supabase's gateway returns HTTP
    `401` with its own body (for example `{"code":401,"message":"Missing authorization header"}`),
    which is distinguishable from the handler's `{"error":"unauthorized"}`.
+
+   If either refusal check returns anything other than HTTP `401` with the handler's
+   exact `{"error":"unauthorized"}` body, do not route traffic to the deployment;
+   treat it as a failed deployment or failed rollback and follow Step 7 only if its
+   preconditions are met, otherwise stop and require a separately verified recovery
+   plan.
 
 3. **One valid submission only if the operator intends a real row.** A valid
    submission writes a row to `telemetry_events`. Do not send one merely as a
@@ -249,9 +297,9 @@ The script prints one line to standard error and exits non-zero on any failure.
 | Management API `3xx` | Redirects are deliberately not followed. Inspect the URL and project ref; do not blindly follow. |
 | First record read status other than 2xx or 404 | Could not determine whether to create or update. Check the token, project ref, and provider status; nothing was deployed. |
 | Non-2xx upload response | `4xx` usually means wrong project ref, URL, parameters, or content type. `5xx` may be transient provider trouble or a project still coming up after restore. Do not assume success; read the function record before deciding whether to retry. |
-| Record readback lacks or mismatches `ezbr_sha256` | The provider record does not name the uploaded envelope. Do not route traffic to it; follow rollback and investigate. |
-| Stored body byte count or SHA-256 mismatch | The stored body is not the recorded raw ESZIP bundle. Do not run ingestion tests; follow rollback. |
-| Runtime probe not `401`, or body differs from `{"error":"unauthorized"}` | A `404` with a platform `NOT_FOUND` body usually means the function slug is absent or the URL is wrong. With `verify_jwt` left on, the Supabase gateway returns HTTP `401` with its own body (for example `{"code":401,"message":"Missing authorization header"}`), distinguishable from the handler's `{"error":"unauthorized"}`; fix the `verify_jwt` function setting. On this unauthenticated probe, auth is checked before quotas, so a `503` with `rate limiter unavailable` there means token enforcement is off (`TELEMETRY_REQUIRE_TOKEN` disabled) and the strict limiter is active without a working Upstash configuration; if token enforcement is on, the probe returns `401` before quotas run. A `400` with `Unsupported schema version` can mean token enforcement is off and the empty probe reached payload validation; a `200`/`204` would also mean missing-token auth was not enforced. Check the function settings and runtime logs. |
+| Record readback lacks or mismatches `ezbr_sha256` | The provider record does not name the uploaded envelope. Do not route traffic to it; treat the deploy as failed and follow Step 7 only if the rollback preconditions are met; otherwise stop and require a separately verified recovery plan. |
+| Stored body byte count or SHA-256 mismatch | The stored body is not the recorded raw ESZIP bundle. Do not run ingestion tests; follow Step 7 only if the rollback preconditions are met; otherwise stop and require a separately verified recovery plan. |
+| Runtime probe not `401`, or body differs from `{"error":"unauthorized"}` | A `404` with a platform `NOT_FOUND` body usually means the function slug is absent or the URL is wrong. With `verify_jwt` left on, the Supabase gateway returns HTTP `401` with its own body (for example `{"code":401,"message":"Missing authorization header"}`), distinguishable from the handler's `{"error":"unauthorized"}`; fix the `verify_jwt` function setting. On this unauthenticated probe, auth is checked before quotas, so a `503` with `rate limiter unavailable` there means token enforcement is off (`TELEMETRY_REQUIRE_TOKEN` disabled) and the strict limiter is active without a working Upstash configuration; if token enforcement is on, the probe returns `401` before quotas run. A `400` with `Unsupported schema version` can mean token enforcement is off and the empty probe reached payload validation; a `200`/`204` would also mean missing-token auth was not enforced. Check the function settings and runtime logs. Do not route traffic to the deployment; follow Step 7 only if its preconditions are met, otherwise stop and require a separately verified recovery plan. |
 | Valid submission returns `400` | Payload validation rejection; read the JSON error (for example unknown field with `schema_version` 1, or schema version). |
 | Valid submission returns `503` `rate limiter unavailable` | Strict rate limiter is active and Upstash is missing or failing; fix the limiter configuration rather than disabling strictness in production. |
 | Valid submission returns `429` | Quota exceeded (global per-minute/day or per-IP per-minute). |
@@ -266,29 +314,47 @@ number is recorded for the audit trail only: Supabase Edge Functions do not prov
 a restore-by-version control, and each deploy overwrites the active bundle and
 increments the version counter.
 
-To roll back, use one of these real paths:
+A first deploy has no previous version and therefore no rollback target. For an
+existing deployment, the only rollback documented in this procedure is an
+authorized redeploy of a retained previous validated envelope through
+`scripts/deploy-telemetry-prebuilt.ps1`. It requires all of the following:
 
-- **Redeploy a retained previous envelope through this script.** Run the same
-  procedure with the previous envelope file and its previously recorded
-  `-ExpectedSha256`, `-ExpectedBytes`, and `-ExpectedBodySha256`. Because the
-  function already exists, the Step 1 `GET` returns 2xx and the script selects the
-  update route (`PATCH`). This is why both digest pairs must be recorded before
-  each deploy. The update route has been shown only with an identical envelope
-  (see below).
-- **Cutting over from a stock-CLI deploy with no previous envelope: redeploy the
-  previous known-good commit with the existing
-  `scripts/deploy-0077-telemetry.ps1`.** When the prior deploy was the stock
-  source-bundling CLI path, no previous `.ezbr` envelope exists to redeploy; use the
-  existing `deploy-0077-telemetry.ps1` procedure from the previous known-good commit
-  (or an equivalent restore of that commit) to redeploy the source-bundled function,
-  then verify the no-token `401` probe and, if appropriate, a record and body
-  readback.
+1. **Authorization.** The rollback is explicitly authorized and recorded before
+   any `-Apply`.
+2. **Retained previous validated envelope with independent digests.** The previous
+   envelope is retained locally, together with its own previously recorded
+   `-ExpectedSha256`, `-ExpectedBytes`, and `-ExpectedBodySha256`, independently
+   verified from that envelope's retained checksum manifest and validation records
+   (not inferred from the current deploy or from the version number). Re-verify the
+   retained file as in Step 1. If no previous known-good envelope is available, including after a stock
+   CLI cutover or if it was not retained, stop before overwriting the working
+   deployment and require a separately verified recovery plan.
+3. **Mandatory preflight before rollback.** Before any `-Apply` for the rollback,
+   confirm token enforcement is `true` on the intended project as required in
+   Step 3 (`TELEMETRY_REQUIRE_TOKEN=true`, checked independently of this script).
+   If that cannot be confirmed, do not apply the rollback.
+4. **Apply via the update route.** Run the Step 2 dry run with the retained
+   envelope and its previous digests, check the printed requests, then run
+   `-Apply` with the same arguments. Because the function already exists, the
+   script's first `GET` returns 2xx and it selects the update route (`PATCH`). The
+   script enforces the envelope size and SHA-256, the record `ezbr_sha256`
+   readback, the stored-body digest, and its no-token probe.
+5. **Mandatory post-apply verification.** After the rollback `-Apply`, complete
+   all mandatory post-deploy verification in Step 5, including refusal of a missing
+   token and of a deliberately wrong token (both HTTP `401` with the handler's
+   exact `{"error":"unauthorized"}` body), and reconfirm token enforcement is
+   `true` on the intended project. The rollback is not complete until these pass.
 
-Rollback has not been exercised in the proof. If the previous envelope was never
-retained and no previous known-good commit is available, neither path above is
-available. The verified envelope for the current deploy is the private
-operator-managed local copy described above; retain each deployed envelope and its
-digest pair before the next deploy if you need the redeploy path.
+Do not use the stock CLI or the old `scripts/deploy-0077-telemetry.ps1` for
+rollback, including from older commits: that script can set token enforcement to
+false by default, replace the ingest token, and run database migrations. The
+prebuilt deploy script does not read or verify token-enforcement settings, does
+not run the wrong-token check, and cannot guarantee that a rollback is safe or
+successful. Rollback has not been exercised in the proof, and the update route has
+been shown only with an identical envelope (see below). The verified envelope for
+the current deploy is the private operator-managed local copy described above;
+retain each deployed envelope and its independent digest pair before the next
+deploy if a rollback may be needed.
 
 ## Required settings and rate limiter
 
@@ -351,8 +417,11 @@ confirm whether the client retries before relying on automatic recovery.
   that is a personal-project result only.
 - The managed source bundler's lock enforcement. This procedure avoids that path
   rather than proving it.
-- Rollback, either by redeploying a previous envelope through the update route or by
-  redeploying a previous known-good commit with the existing CLI deploy script.
+- Rollback by authorized redeployment of a retained previous validated envelope
+  through the update route, including its mandatory preflight that token
+  enforcement is `true` on the intended project and its mandatory post-apply
+  verification that missing and incorrect tokens are refused. No stock CLI or
+  older-commit deploy script is a rollback path (see Step 7).
 - A rebuild from a moving branch or arbitrary replacement envelope. Verify each
   candidate against the pinned values before use.
 - Automatic backup or hosted retention of the private local copy.
