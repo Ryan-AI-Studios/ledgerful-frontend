@@ -1,7 +1,9 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { StrictMode } from "react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import { UserMenu } from "../UserMenu";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { SESSION_INVALID_EVENT } from "@/lib/events";
+import { fetchSession } from "@/lib/session-data";
 import {
   getAuthToken,
   resetInMemoryToken,
@@ -88,5 +90,62 @@ describe("UserMenu Component", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
     dispatchSpy.mockRestore();
+  });
+
+  it("ignores an obsolete session response until the active session resolves", async () => {
+    let resolveObsolete!: (value: Awaited<ReturnType<typeof fetchSession>>) => void;
+    let resolveActive!: (value: Awaited<ReturnType<typeof fetchSession>>) => void;
+    vi.mocked(fetchSession)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveObsolete = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveActive = resolve;
+          }),
+      );
+
+    render(
+      <StrictMode>
+        <UserMenu />
+      </StrictMode>,
+    );
+
+    await act(async () => {
+      resolveObsolete({
+        data: {
+          id: "user-obsolete",
+          name: "Obsolete User",
+          email: "obsolete@example.com",
+          role: "admin",
+        },
+        source: "live",
+      });
+    });
+
+    expect(screen.queryByLabelText("User menu")).not.toBeInTheDocument();
+    expect(screen.queryByText("Obsolete User")).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveActive({
+        data: {
+          id: "user-active",
+          name: "Active User",
+          email: "active@example.com",
+          role: "admin",
+        },
+        source: "live",
+      });
+    });
+
+    const trigger = await screen.findByLabelText("User menu");
+    expect(trigger).toHaveTextContent("AU");
+    fireEvent.click(trigger);
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(screen.getByText("Active User")).toBeInTheDocument();
   });
 });

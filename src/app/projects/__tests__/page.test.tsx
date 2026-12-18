@@ -13,6 +13,18 @@ vi.mock("@/lib/DaemonStatusContext", () => ({
   DaemonStatusProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 
+vi.mock("@/lib/session-data", () => ({
+  fetchSession: vi.fn(() => Promise.resolve({
+    data: {
+      id: "user-1",
+      name: "Test User",
+      email: "test@example.com",
+      role: "admin",
+    },
+    source: "live",
+  })),
+}));
+
 describe("ProjectsPage validation warnings", () => {
   beforeEach(() => {
     vi.resetModules();
@@ -49,6 +61,7 @@ describe("ProjectsPage validation warnings", () => {
 
     const { default: Page } = await import("../page") as { default: typeof ProjectsPage };
     render(<Page />);
+    await screen.findByLabelText("User menu");
 
     expect(screen.getByText("Needs attention")).toBeInTheDocument();
     expect(screen.getByText("No lockfile pinned")).toBeInTheDocument();
@@ -86,6 +99,7 @@ describe("ProjectsPage validation warnings", () => {
 
     const { default: Page } = await import("../page") as { default: typeof ProjectsPage };
     render(<Page />);
+    await screen.findByLabelText("User menu");
 
     expect(screen.queryByText("Needs attention")).not.toBeInTheDocument();
   });

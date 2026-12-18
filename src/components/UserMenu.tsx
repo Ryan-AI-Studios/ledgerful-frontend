@@ -18,8 +18,11 @@ export function UserMenu() {
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    let active = true;
+
     fetchSession()
       .then((result) => {
+        if (!active) return;
         setSession(result.data);
         setSource(result.source);
       })
@@ -27,8 +30,14 @@ export function UserMenu() {
         // Keep fallback avatar visible; don’t hang in loading state.
       })
       .finally(() => {
-        setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
