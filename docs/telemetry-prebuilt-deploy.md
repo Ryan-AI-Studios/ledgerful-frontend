@@ -42,20 +42,12 @@ The telemetry bundle built from source at
 The raw ESZIP begins with the magic `ESZIP2.3`; the envelope is its Brotli-compressed
 wire form. Do not upload the raw bundle where the envelope is expected.
 
-### Where the envelope comes from, and the open item
+### Retained envelope
 
-The envelope used in the proof is the single member `telemetry.ezbr` of artifact
-`16841569868` from public proof run `49460176916` on branch
-`proof/telemetry-ezbr-retained` of `Ryan-AI-Studios/ledgerful-verification`. The
-artifact is a ZIP whose provider digest was verified when downloaded.
-
-**OPEN ITEM for the owner:** that proof artifact expires at
-`2026-12-16T04:05:51Z`. The public proof can be rebuilt deterministically by
-re-running the retained-bundle proof from source, or the envelope can be retained
-somewhere durable. No durable storage location has been chosen or created by this
-procedure; the owner must decide where the verified `telemetry.ezbr` (or the means
-to rebuild it on demand) lives. Until that is settled, treat the envelope as
-available only while the proof artifact or a re-run is available.
+The original proof artifact expired on December 16, 2026. The owner retained
+the verified envelope and its checksum manifest in a private local directory.
+Keep that directory intact. Do not commit its contents or record its location
+in the repository. The evidence section identifies the original build.
 
 ### Operator prerequisites
 
@@ -81,20 +73,26 @@ available only while the proof artifact or a re-run is available.
 Use `<project-ref>` and `<path-to-telemetry.ezbr>` as placeholders throughout. Run
 the script from the repository root.
 
-### 1. Verify the local envelope size and SHA-256
+### 1. Verify the local envelope against SHA256SUMS and the pinned hashes
 
-Before invoking the script, confirm the local file is the pinned envelope:
+In the retained directory, run `sha256sum --check SHA256SUMS`. Keep all files
+listed in the manifest in that directory, including the proof archives. Stop
+on any failure. If using PowerShell without `sha256sum`, compare the envelope
+digest below with the `telemetry.ezbr` entry in the manifest.
+
+Independently verify both the size and the digest against the published pins.
 
 ```powershell
 $envFile = '<path-to-telemetry.ezbr>'
-(Get-Item -LiteralPath $envFile).Length
-(Get-FileHash -LiteralPath $envFile -Algorithm SHA256).Hash.ToLowerInvariant()
+$hash = (Get-FileHash -LiteralPath $envFile -Algorithm SHA256).Hash.ToLowerInvariant()
+$hash
+if ((Get-Item -LiteralPath $envFile).Length -ne 825942 -or
+    $hash -ne '1f059e4051226ff163823c203ad01c175eeab08671ade813385541ee6558f233') {
+    throw 'Envelope does not match the verified build'
+}
 ```
 
-Expected: `825942` bytes and
-`1f059e4051226ff163823c203ad01c175eeab08671ade813385541ee6558f233`.
-If either differs, stop; do not upload. Re-download or rebuild the envelope and
-verify again.
+If any comparison fails, stop and recover the verified copy before proceeding.
 
 ### 2. Dry run
 
@@ -244,7 +242,7 @@ The script prints one line to standard error and exits non-zero on any failure.
 
 | Failure | Meaning and action |
 |---|---|
-| Envelope size or SHA-256 mismatch | Wrong, truncated, or altered local file. No network request was made. Re-obtain or rebuild the envelope and re-verify its pinned digests. |
+| Envelope size or SHA-256 mismatch | Wrong, truncated, or altered local file. No network request was made. Re-obtain the verified local copy from the owner and re-verify it against `SHA256SUMS` and its pinned digests. |
 | `SUPABASE_ACCESS_TOKEN` missing with `-Apply` | Set the environment variable in the operator's shell; nothing was sent or changed. |
 | `SUPABASE_ACCESS_TOKEN` contains whitespace or control characters | The value is malformed or contains an injection attempt. The script refuses before sending; fix the environment value without printing it. |
 | Management API `401`/`403` on the record read or upload | Missing, invalid, expired, or insufficient token. Nothing was deployed; check the token without printing it. |
@@ -287,8 +285,10 @@ To roll back, use one of these real paths:
   readback.
 
 Rollback has not been exercised in the proof. If the previous envelope was never
-retained and no previous known-good commit is available, rollback depends on the
-owner's retention decision in the open item above.
+retained and no previous known-good commit is available, neither path above is
+available. The verified envelope for the current deploy is the private
+operator-managed local copy described above; retain each deployed envelope and its
+digest pair before the next deploy if you need the redeploy path.
 
 ## Required settings and rate limiter
 
@@ -353,15 +353,21 @@ confirm whether the client retries before relying on automatic recovery.
   rather than proving it.
 - Rollback, either by redeploying a previous envelope through the update route or by
   redeploying a previous known-good commit with the existing CLI deploy script.
-- Durability of the envelope: the proof artifact expires (see the open item).
+- A rebuild from a moving branch or arbitrary replacement envelope. Verify each
+  candidate against the pinned values before use.
+- Automatic backup or hosted retention of the private local copy.
 
 ## Evidence
 
 - Proof run (public, attempt 1): [ledgerful-verification run 49460176916](https://github.com/Ryan-AI-Studios/ledgerful-verification/actions/runs/49460176916)
 - Proof branch/repository: `Ryan-AI-Studios/ledgerful-verification`, branch
   `proof/telemetry-ezbr-retained`
-- Envelope artifact: `16841569868` (expires `2026-12-16T04:05:51Z`)
-- Source commit: `5eb9559a8ccd238c519847ef35960b6b3478fbca` (frontend draft PR #109,
-  [ledgerful-frontend pull 109](https://github.com/Ryan-AI-Studios/ledgerful-frontend/pull/109))
+- The verified archive was artifact `16841569868` from run `49460176916`.
+  Its hosted copy expired at `2026-12-16T04:05:51Z`.
+- The proof used source `5eb9559a8ccd238c519847ef35960b6b3478fbca`.
+  The [PR 109](https://github.com/Ryan-AI-Studios/ledgerful-frontend/pull/109)
+  squash `f3bf96fd986ae7579abbcf6ca42ceeb601c54c17` has the same
+  telemetry function subtree, `0877a7360d33e7b2a2acda4ada02e1370f8578a8`.
+
 - Supabase prebuilt update API reference:
   [Update a function](https://supabase.com/docs/reference/api/v1-update-a-function)

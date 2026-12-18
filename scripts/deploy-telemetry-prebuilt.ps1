@@ -186,6 +186,12 @@ function ConvertFrom-JsonObject {
     return $parsed
 }
 
+function Test-RecordVersion {
+    param([AllowNull()][object]$Value)
+    # Only a numeric JSON version can be included in audit output.
+    return (($Value -is [int] -or $Value -is [long]) -and $Value -ge 0)
+}
+
 function Assert-StoredRecordDigest {
     param(
         [AllowNull()][string]$Json,
@@ -204,7 +210,7 @@ function Assert-StoredRecordDigest {
     $stored = ([string]$storedValue).Trim().ToLowerInvariant()
     $expected = $ExpectedSha256.ToLowerInvariant()
     if ($stored -cne $expected) {
-        throw "Stored ezbr_sha256 mismatch: expected $expected, got $stored"
+        throw "$Context ezbr_sha256 mismatch: response value did not equal expected $expected"
     }
     return $stored
 }
@@ -226,30 +232,18 @@ function Assert-BodyDigest {
 function Assert-HttpSuccess {
     param(
         [Parameter(Mandatory = $true)][int]$StatusCode,
-        [Parameter(Mandatory = $true)][string]$Operation,
-        [AllowNull()][string]$Detail = $null
+        [Parameter(Mandatory = $true)][string]$Operation
     )
     if ($StatusCode -lt 200 -or $StatusCode -gt 299) {
-        $suffix = ''
-        if (-not [string]::IsNullOrWhiteSpace($Detail)) {
-            $suffix = " $(ConvertTo-OneLine $Detail)"
-        }
-        throw "$Operation failed: HTTP $StatusCode$suffix"
+        throw "$Operation failed: HTTP $StatusCode"
     }
 }
 
 function Select-DeployRoute {
-    param(
-        [Parameter(Mandatory = $true)][int]$CurrentFunctionStatus,
-        [AllowNull()][string]$Detail = $null
-    )
+    param([Parameter(Mandatory = $true)][int]$CurrentFunctionStatus)
     if ($CurrentFunctionStatus -eq 404) { return 'Create' }
     if ($CurrentFunctionStatus -ge 200 -and $CurrentFunctionStatus -le 299) { return 'Update' }
-    $suffix = ''
-    if (-not [string]::IsNullOrWhiteSpace($Detail)) {
-        $suffix = " $(ConvertTo-OneLine $Detail)"
-    }
-    throw "GET current function record failed: HTTP $CurrentFunctionStatus (expected 2xx for update or 404 for create)$suffix"
+    throw "GET current function record failed: HTTP $CurrentFunctionStatus (expected 2xx for update or 404 for create)"
 }
 
 function Assert-RuntimeProbeResult {
@@ -258,10 +252,10 @@ function Assert-RuntimeProbeResult {
         [AllowNull()][string]$BodyText
     )
     if ($StatusCode -ne 401) {
-        throw "Runtime refusal check failed: expected HTTP 401, got $StatusCode $(ConvertTo-OneLine $BodyText)"
+        throw "Runtime refusal check failed: expected HTTP 401, got HTTP $StatusCode"
     }
     if ($BodyText -cne '{"error":"unauthorized"}') {
-        throw "Runtime refusal check body mismatch: expected {""error"":""unauthorized""}, got $(ConvertTo-OneLine $BodyText)"
+        throw "Runtime refusal check body mismatch: HTTP 401 response body did not equal the exact expected body {""error"":""unauthorized""}"
     }
 }
 
@@ -295,6 +289,13 @@ function Protect-ErrorText {
     if ($null -eq $Text) { return '' }
     if ([string]::IsNullOrEmpty($Token)) { return $Text }
     return $Text.Replace($Token, '<redacted>')
+}
+
+function Format-ErrorLine {
+    param([AllowNull()][string]$Text, [AllowNull()][string]$Token)
+    # Redact before truncating so the 300-character cutoff cannot leave a token
+    # prefix behind. Inner errors never embed untrusted response body excerpts.
+    return ConvertTo-OneLine (Protect-ErrorText -Text $Text -Token $Token)
 }
 
 # --- Network helpers --------------------------------------------------------
@@ -505,6 +506,17 @@ function Invoke-SelfTest {
         }
     }
 
+    function Get-SyntheticLoggedError {
+        param([scriptblock]$Action, [AllowNull()][string]$Token)
+        try {
+            & $Action | Out-Null
+            return ''
+        }
+        catch {
+            return "deploy-telemetry-prebuilt: $(Format-ErrorLine -Text $_.Exception.Message -Token $Token)"
+        }
+    }
+
     $validRef = 'abcdefghijklmnopqrst'
     Assert-Test (Test-ProjectRef $validRef) 'project ref accepts 20 lowercase letters'
     Assert-Test (-not (Test-ProjectRef 'abcdefghijklmnopqrs')) 'project ref rejects 19 characters'
@@ -592,6 +604,46 @@ function Invoke-SelfTest {
     Assert-Test (Test-Throws { New-BearerAuthHeader -Token ($sendToken + "`r`nX-Injected: 1") }) 'bearer header rejects CRLF injection'
     Assert-Test ((Protect-ErrorText -Text "failed with token $sendToken here" -Token $sendToken) -ceq 'failed with token <redacted> here') 'error text redacts token'
     Assert-Test ((Protect-ErrorText -Text 'plain error' -Token $null) -ceq 'plain error') 'error text redaction handles null token'
+
+    # Offline synthetic error-handling tests: no network and no real secrets.
+    Assert-Test (Test-RecordVersion -Value ([long]3)) 'audit accepts numeric version'
+    Assert-Test (-not (Test-RecordVersion -Value "3`ncanary")) 'audit refuses untrusted version text'
+    Assert-Test (-not (Test-RecordVersion -Value @(1, 2))) 'audit refuses version arrays'
+    $boundaryPrefix = 'canary-7f3a9c2e'
+    $boundaryToken = $boundaryPrefix + ('Q' * 64)
+    $routeErrorLogged = Get-SyntheticLoggedError -Action { Select-DeployRoute -CurrentFunctionStatus 403 } -Token $boundaryToken
+    Assert-Test ($routeErrorLogged.Contains('GET current function record failed: HTTP 403')) 'route failure keeps operation and status'
+    $uploadErrorLogged = Get-SyntheticLoggedError -Action { Assert-HttpSuccess -StatusCode 500 -Operation 'Envelope upload (update (PATCH))' } -Token $boundaryToken
+    Assert-Test ($uploadErrorLogged.Contains('Envelope upload (update (PATCH)) failed: HTTP 500')) 'http failure keeps operation and status'
+
+    $boundaryBody = ('A' * 180) + ' ' + $boundaryToken + ' trailer'
+    $probeStatusLogged = Get-SyntheticLoggedError -Action { Assert-RuntimeProbeResult -StatusCode 200 -BodyText $boundaryBody } -Token $boundaryToken
+    Assert-Test ((-not $probeStatusLogged.Contains($boundaryToken)) -and (-not $probeStatusLogged.Contains($boundaryPrefix))) 'boundary canary in runtime probe status error is not logged' "logged: $probeStatusLogged"
+    Assert-Test ($probeStatusLogged.Contains('Runtime refusal check failed') -and $probeStatusLogged.Contains('HTTP 401') -and $probeStatusLogged.Contains('HTTP 200')) 'runtime probe status error keeps operation and status codes'
+
+    $probeBodyLogged = Get-SyntheticLoggedError -Action { Assert-RuntimeProbeResult -StatusCode 401 -BodyText $boundaryBody } -Token $boundaryToken
+    Assert-Test ((-not $probeBodyLogged.Contains($boundaryToken)) -and (-not $probeBodyLogged.Contains($boundaryPrefix))) 'boundary canary in runtime probe body mismatch is not logged' "logged: $probeBodyLogged"
+    Assert-Test ($probeBodyLogged.Contains('Runtime refusal check body mismatch') -and $probeBodyLogged.Contains('HTTP 401')) 'runtime probe body mismatch keeps operation name and status'
+
+    $boundaryRecordJson = '{"ezbr_sha256":"' + $boundaryToken + '"}'
+    $recordMismatchLogged = Get-SyntheticLoggedError -Action { Assert-StoredRecordDigest -Json $boundaryRecordJson -ExpectedSha256 $validSha } -Token $boundaryToken
+    Assert-Test ((-not $recordMismatchLogged.Contains($boundaryToken)) -and (-not $recordMismatchLogged.Contains($boundaryPrefix))) 'boundary canary in stored record mismatch is not logged' "logged: $recordMismatchLogged"
+    Assert-Test ($recordMismatchLogged.Contains('ezbr_sha256 mismatch') -and $recordMismatchLogged.Contains($validSha)) 'stored record mismatch keeps reason and expected digest'
+
+    $uploadErrorMessage = 'Envelope upload (update (PATCH)) failed: HTTP 500 '
+    $nestedBoundaryText = $uploadErrorMessage + ('B' * (300 - $uploadErrorMessage.Length - 20)) + $boundaryToken + ' trailer'
+    $nestedBoundaryLogged = Get-SyntheticLoggedError -Action { throw $nestedBoundaryText } -Token $boundaryToken
+    Assert-Test ($nestedBoundaryLogged.Contains('<redacted>')) 'nested error crossing old cutoff redacts token before truncation'
+    Assert-Test ((-not $nestedBoundaryLogged.Contains($boundaryToken)) -and (-not $nestedBoundaryLogged.Contains($boundaryPrefix))) 'nested error crossing old cutoff logs no canary or prefix' "logged: $nestedBoundaryLogged"
+    Assert-Test ($nestedBoundaryLogged.Contains('Envelope upload (update (PATCH)) failed: HTTP 500')) 'nested error keeps operation and status after redaction'
+
+    $shortTokenPrefix = 's3cr3t'
+    $shortToken = $shortTokenPrefix + 'X9'
+    $shortProbeLogged = Get-SyntheticLoggedError -Action { Assert-RuntimeProbeResult -StatusCode 401 -BodyText ('{"error":"' + $shortToken + '"}') } -Token $shortToken
+    Assert-Test ((-not $shortProbeLogged.Contains($shortToken)) -and (-not $shortProbeLogged.Contains($shortTokenPrefix))) 'short token in runtime probe body mismatch is not logged' "logged: $shortProbeLogged"
+    $shortNestedLogged = Get-SyntheticLoggedError -Action { throw "GET current function record failed: HTTP 403: upstream said $shortToken" } -Token $shortToken
+    Assert-Test ((-not $shortNestedLogged.Contains($shortToken)) -and (-not $shortNestedLogged.Contains($shortTokenPrefix))) 'short token in nested error is not logged' "logged: $shortNestedLogged"
+    Assert-Test ($shortNestedLogged.Contains('<redacted>') -and $shortNestedLogged.Contains('HTTP 403')) 'short token nested error keeps redaction marker and status'
 
     $handler = New-NoRedirectHttpHandler
     try {
@@ -692,7 +744,7 @@ try {
     try {
         # 1. Record the current function record/version, and choose create vs update.
         $before = Send-ManagementRequest -Client $client -Method ([System.Net.Http.HttpMethod]::Get) -Url $recordUrl -Token $token -Accept 'application/json'
-        $route = Select-DeployRoute -CurrentFunctionStatus $before.StatusCode -Detail $before.BodyText
+        $route = Select-DeployRoute -CurrentFunctionStatus $before.StatusCode
         if ($route -ceq 'Create') {
             Write-Host 'Current function version: none (function absent, HTTP 404)'
             $deployMethod = [System.Net.Http.HttpMethod]::Post
@@ -701,11 +753,11 @@ try {
         }
         else {
             $beforeRecord = ConvertFrom-JsonObject -Json $before.BodyText -Context 'GET current function record'
-            if ($beforeRecord.ContainsKey('version')) {
+            if ($beforeRecord.ContainsKey('version') -and (Test-RecordVersion -Value $beforeRecord['version'])) {
                 Write-Host "Current function version: $($beforeRecord['version']) (recorded for the audit trail only)"
             }
             else {
-                Write-Host 'Current function version: present but no version field in record (recorded for the audit trail only)'
+                Write-Host 'Current function version: unavailable or invalid (recorded for the audit trail only)'
             }
             $deployMethod = [System.Net.Http.HttpMethod]::Patch
             $deployUrl = $updateUrl
@@ -714,16 +766,16 @@ try {
 
         # 2. Upload the exact in-memory envelope buffer using the selected route.
         $upload = Send-ManagementRequest -Client $client -Method $deployMethod -Url $deployUrl -Token $token -Accept 'application/json' -BodyBytes $envelope.Content -ContentType 'application/vnd.denoland.eszip'
-        Assert-HttpSuccess -StatusCode $upload.StatusCode -Operation "Envelope upload ($routeName)" -Detail $upload.BodyText
+        Assert-HttpSuccess -StatusCode $upload.StatusCode -Operation "Envelope upload ($routeName)"
         Write-Host "Envelope upload accepted via ${routeName}: HTTP $($upload.StatusCode)"
 
         # 3. Read back the stored record and require ezbr_sha256 to match.
         $after = Send-ManagementRequest -Client $client -Method ([System.Net.Http.HttpMethod]::Get) -Url $recordUrl -Token $token -Accept 'application/json'
-        Assert-HttpSuccess -StatusCode $after.StatusCode -Operation 'GET function record after upload' -Detail $after.BodyText
+        Assert-HttpSuccess -StatusCode $after.StatusCode -Operation 'GET function record after upload'
         $storedEzbrSha = Assert-StoredRecordDigest -Json $after.BodyText -ExpectedSha256 $expectedEnvelopeSha -Context 'Stored record readback'
         Write-Host "Record readback: ezbr_sha256=$storedEzbrSha (matches)"
         $afterRecord = ConvertFrom-JsonObject -Json $after.BodyText -Context 'Stored record readback'
-        if ($afterRecord.ContainsKey('version')) {
+        if ($afterRecord.ContainsKey('version') -and (Test-RecordVersion -Value $afterRecord['version'])) {
             Write-Host "Function version after upload: $($afterRecord['version']) (audit trail only)"
         }
 
@@ -748,7 +800,7 @@ try {
     exit 0
 }
 catch {
-    $reason = ConvertTo-OneLine (Protect-ErrorText -Text $_.Exception.Message -Token $token)
+    $reason = Format-ErrorLine -Text $_.Exception.Message -Token $token
     [Console]::Error.WriteLine("deploy-telemetry-prebuilt: $reason")
     exit 1
 }
