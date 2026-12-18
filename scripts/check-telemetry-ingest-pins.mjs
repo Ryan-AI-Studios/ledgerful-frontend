@@ -188,6 +188,19 @@ export function verifyLock(config, lock) {
         !url.username && !url.password && !url.search && !url.hash &&
         url.pathname.endsWith(".tgz"), `Unexpected npm archive URL: ${id}`);
     }
+
+    // Deno 2.9.3 records lock npm edges as bare package names (one resolved
+    // version per package). Leaves may omit dependencies or carry an empty array.
+    const expectedDependencies = expectedNpmDependencies[id].map(
+      (dependency) => splitNpmPackageId(dependency).name,
+    );
+    if (expectedDependencies.length === 0 && pkg.dependencies === undefined) continue;
+    requirePin(Array.isArray(pkg.dependencies) &&
+      pkg.dependencies.every((dependency) => typeof dependency === "string") &&
+      new Set(pkg.dependencies).size === pkg.dependencies.length &&
+      pkg.dependencies.length === expectedDependencies.length &&
+      expectedDependencies.every((dependency) => pkg.dependencies.includes(dependency)),
+    `Invalid npm dependency edges in deno.lock: ${id}`);
   }
 
   // Only the exact pinned assertion-library modules used by handler tests may be remote.

@@ -433,3 +433,56 @@ test("rejects optional native WebSocket plugins in graph or lock", () => {
   moduleFor(nativeSdkModuleField, sdkModule).optionalDependencies = ["bufferutil@4.0.9"];
   assert.throws(() => verifyProductionGraph(nativeSdkModuleField, lock), /Unexpected native WebSocket addon/);
 });
+
+test("validates offline deno.lock npm dependency-edge fixtures, including scoped names", () => {
+  const lockWithEdges = (id, dependencies) => {
+    const fixture = copy(lock);
+    fixture.npm[id].dependencies = dependencies;
+    return fixture;
+  };
+  const lockWithoutEdges = (id) => {
+    const fixture = copy(lock);
+    delete fixture.npm[id].dependencies;
+    return fixture;
+  };
+
+  const explicitEmptyScopedLeaf = lockWithEdges("@types/phoenix@1.6.8", []);
+  const explicitEmptyUnscopedLeaf = lockWithEdges("ws@8.23.2", []);
+  const reorderedEdges = lockWithEdges("whatwg-url@5.0.0", ["webidl-conversions", "tr46"]);
+  for (const fixture of [copy(lock), explicitEmptyScopedLeaf, explicitEmptyUnscopedLeaf, reorderedEdges]) {
+    assert.doesNotThrow(() => verifyLock(config, fixture));
+  }
+
+  const rejected = [
+    ["null scoped dependencies", lockWithEdges("@supabase/auth-js@2.68.0", null)],
+    ["null leaf dependencies", lockWithEdges("ws@8.23.2", null)],
+    ["string dependencies", lockWithEdges("@supabase/realtime-js@2.11.2", "ws")],
+    ["object dependencies", lockWithEdges("@supabase/supabase-js@2.49.1", { "@supabase/auth-js": "2.68.0" })],
+    ["string leaf dependencies", lockWithEdges("@types/phoenix@1.6.8", "@types/node")],
+    ["duplicate scoped edge", lockWithEdges("@supabase/realtime-js@2.11.2", [
+      "@supabase/node-fetch", "@types/phoenix", "@types/ws", "@supabase/node-fetch",
+    ])],
+    ["duplicate unscoped edge", lockWithEdges("whatwg-url@5.0.0", ["tr46", "tr46", "webidl-conversions"])],
+    ["missing scoped edge", lockWithEdges("@supabase/supabase-js@2.49.1", [
+      "@supabase/auth-js", "@supabase/functions-js", "@supabase/node-fetch",
+      "@supabase/postgrest-js", "@supabase/storage-js",
+    ])],
+    ["missing unscoped edge", lockWithEdges("whatwg-url@5.0.0", ["webidl-conversions"])],
+    ["missing dependencies field", lockWithoutEdges("@types/ws@8.18.2")],
+    ["extra scoped edge", lockWithEdges("@supabase/auth-js@2.68.0", ["@supabase/node-fetch", "@scope/extra"])],
+    ["extra unscoped edge", lockWithEdges("whatwg-url@5.0.0", ["tr46", "webidl-conversions", "left-pad"])],
+    ["non-string edge entry", lockWithEdges("@supabase/node-fetch@2.6.15", ["whatwg-url", null])],
+    ["version-qualified redirected scoped edge", lockWithEdges("@supabase/auth-js@2.68.0", ["@supabase/node-fetch@2.6.15"])],
+    ["specifier redirected scoped edge", lockWithEdges("@supabase/supabase-js@2.49.1", [
+      "npm:@supabase/auth-js", "@supabase/functions-js", "@supabase/node-fetch",
+      "@supabase/postgrest-js", "@supabase/realtime-js", "@supabase/storage-js",
+    ])],
+    ["resolved redirected scoped edge", lockWithEdges("@supabase/auth-js@2.68.0", ["npm:/@supabase/node-fetch@2.6.15"])],
+    ["version-qualified redirected unscoped edge", lockWithEdges("@supabase/node-fetch@2.6.15", ["whatwg-url@5.0.0"])],
+    ["scoped leaf dependency change", lockWithEdges("@types/phoenix@1.6.8", ["@types/node"])],
+    ["unscoped leaf dependency change", lockWithEdges("tr46@0.0.3", ["whatwg-url"])],
+  ];
+  for (const [label, fixture] of rejected) {
+    assert.throws(() => verifyLock(config, fixture), /Invalid npm dependency edges in deno.lock/, label);
+  }
+});
