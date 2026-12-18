@@ -1,4 +1,5 @@
 import { apiPost } from "./api";
+import { getPageOrigin, resolveApiBase } from "./api-base";
 import type { ExtractBody, ExtractResponse } from "./api/contract-types";
 import { getAuthToken, setAuthToken } from "./utils";
 
@@ -34,17 +35,18 @@ export function readHandoffCode(): string | null {
 }
 
 /**
- * Same API base derivation as `buildApiUrl`:
- * `process.env.NEXT_PUBLIC_LEDGERFUL_API_URL ?? "http://127.0.0.1:52001"`.
- * Returns true only when that origin matches `window.location.origin`.
- * Cross-origin bases skip bootstrap (no CORS change in this track).
+ * True only when the shared API destination origin matches the serving page
+ * origin. The browser default resolves to the serving origin itself; an
+ * explicit build-time base matches only when its origin is identical
+ * (scheme, host and port). Malformed or cross-origin bases skip automatic
+ * handoff — a handoff code never crosses origins.
  */
 export function isSameOriginApiBase(): boolean {
   if (typeof window === "undefined") return false;
-  const base =
-    process.env.NEXT_PUBLIC_LEDGERFUL_API_URL ?? "http://127.0.0.1:52001";
+  const pageOrigin = getPageOrigin();
+  if (pageOrigin === null) return false;
   try {
-    return new URL(base).origin === window.location.origin;
+    return resolveApiBase().origin === pageOrigin;
   } catch {
     return false;
   }
@@ -79,6 +81,9 @@ export function takeHandoffCodeFromLocation(): string | null {
 export async function exchangeHandoffCode(
   code: string,
 ): Promise<SessionExchangeResponse> {
+  if (!isSameOriginApiBase()) {
+    throw new Error("Cross-origin session exchange refused: handoff codes stay same-origin.");
+  }
   const body: SessionExchangeBody = { code };
   return apiPost<SessionExchangeResponse>("/session/exchange", body);
 }

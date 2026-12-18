@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { verifyLock, verifyProductionGraph } from "./check-telemetry-ingest-pins.mjs";
 
 const functionRoot = new URL("../supabase/functions/telemetry-ingest/", import.meta.url);
@@ -485,4 +487,188 @@ test("validates offline deno.lock npm dependency-edge fixtures, including scoped
   for (const [label, fixture] of rejected) {
     assert.throws(() => verifyLock(config, fixture), /Invalid npm dependency edges in deno.lock/, label);
   }
+});
+
+const cliPath = fileURLToPath(new URL("./check-telemetry-ingest-pins.mjs", import.meta.url));
+const cliTimeoutMs = 10_000;
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function writeChunk(stream, chunk) {
+  return new Promise((resolve) => {
+    if (stream.destroyed || !stream.writable) {
+      resolve();
+      return;
+    }
+    stream.write(chunk, () => resolve());
+  });
+}
+
+async function feedChunks(stream, chunks, delayMs) {
+  for (const chunk of chunks) {
+    await delay(delayMs);
+    if (stream.destroyed) return;
+    await writeChunk(stream, chunk);
+  }
+  if (!stream.destroyed) stream.end();
+}
+
+function runCli({
+  args = ["--resolved-graph"],
+  nodeArgs = [],
+  chunks,
+  chunkDelayMs = 0,
+  keepStdinOpen = false,
+  timeoutMs = cliTimeoutMs,
+} = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [...nodeArgs, cliPath, ...args], {
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    let stdout = "";
+    let stderr = "";
+    let inputError;
+    let settled = false;
+    let timeout;
+    const cleanup = () => {
+      child.stdin.destroy();
+      child.stdout.destroy();
+      child.stderr.destroy();
+    };
+    const finish = (error, result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      if (error) {
+        child.kill("SIGKILL");
+        cleanup();
+        reject(error);
+        return;
+      }
+      cleanup();
+      resolve(result);
+    };
+    timeout = setTimeout(() => {
+      finish(new Error(`CLI timed out after ${timeoutMs}ms (stdout: ${JSON.stringify(stdout)}, stderr: ${JSON.stringify(stderr)})`));
+    }, timeoutMs);
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => { stdout += chunk; });
+    child.stderr.on("data", (chunk) => { stderr += chunk; });
+    child.stdin.on("error", (error) => { inputError = error; });
+    child.on("error", (error) => finish(error));
+    child.on("close", (code, signal) => {
+      finish(null, { code, signal, stdout, stderr, inputError });
+    });
+    if (Array.isArray(chunks)) {
+      feedChunks(child.stdin, chunks, chunkDelayMs).catch((error) => {
+        inputError = inputError ?? error;
+        child.stdin.destroy();
+      });
+    } else if (!keepStdinOpen) {
+      child.stdin.end();
+    }
+  });
+}
+
+function splitInsideUtf8Sequences(buffer) {
+  const boundaries = [];
+  for (let index = 0; index < buffer.length; index++) {
+    const byte = buffer[index];
+    if (byte >= 0xc0) {
+      boundaries.push(index + 1);
+      if (byte >= 0xf0) boundaries.push(index + 2);
+    }
+  }
+  const chunks = [];
+  let start = 0;
+  for (const boundary of boundaries) {
+    if (boundary <= start || boundary >= buffer.length) continue;
+    chunks.push(buffer.subarray(start, boundary));
+    start = boundary;
+  }
+  chunks.push(buffer.subarray(start));
+  return chunks;
+}
+
+function assertCliRejected(result, stderrPattern, label) {
+  assert.equal(result.signal, null, `${label}: signal=${result.signal}`);
+  assert.equal(result.code, 1, `${label}: stdout=${JSON.stringify(result.stdout)} stderr=${JSON.stringify(result.stderr)}`);
+  assert.equal(result.stdout, "", `${label}: expected no stdout`);
+  assert.match(result.stderr, /^check-telemetry-ingest-pins: /u, label);
+  if (stderrPattern !== undefined) assert.match(result.stderr, stderrPattern, label);
+}
+
+test("CLI accepts the resolved production graph streamed in delayed chunks split inside UTF-8 sequences", async () => {
+  const graph = expectedGraph();
+  moduleFor(graph, handler).mediaType = "TypeScript ✓ café 🚀";
+  assert.doesNotThrow(() => verifyProductionGraph(graph, lock));
+  const payload = Buffer.from(`${JSON.stringify(graph)}\n`, "utf8");
+  const chunks = splitInsideUtf8Sequences(payload);
+  assert.ok(chunks.length >= 5, `expected split multibyte chunks, got ${chunks.length}`);
+  assert.ok(chunks.slice(0, -1).some((chunk, index) =>
+    chunk.at(-1) >= 0xc0 && (chunks[index + 1][0] & 0xc0) === 0x80));
+
+  const result = await runCli({ chunks, chunkDelayMs: 15 });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.signal, null);
+  assert.equal(result.stderr, "");
+  assert.match(result.stdout, /^check-telemetry-ingest-pins: resolved production imports verified\r?\n$/u);
+});
+
+test("CLI without options verifies config and lock without waiting for stdin EOF", async () => {
+  const result = await runCli({ args: [], keepStdinOpen: true, timeoutMs: 5_000 });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.signal, null);
+  assert.equal(result.stderr, "");
+  assert.match(result.stdout, /^check-telemetry-ingest-pins: config and registry lock verified\r?\n$/u);
+});
+
+test("CLI rejects empty, truncated, malformed, invalid UTF-8, invalid graph, and failed stdin with a nonzero exit", async () => {
+  const validText = JSON.stringify(expectedGraph());
+  const truncatedPayload = Buffer.from(validText.slice(0, Math.floor(validText.length / 2)), "utf8");
+  const invalidGraph = expectedGraph();
+  invalidGraph.modules.push({
+    kind: "esm",
+    specifier: new URL("extra.ts", functionRoot).href,
+  });
+  const invalidGraphPayload = Buffer.from(JSON.stringify(invalidGraph), "utf8");
+  const invalidUtf8Payload = Buffer.concat([
+    Buffer.from('{"version":1,"note":"', "utf8"),
+    Buffer.from([0xff]),
+    Buffer.from('"}', "utf8"),
+  ]);
+
+  const rejectedInputs = [
+    ["empty input", [], undefined],
+    ["truncated JSON", [truncatedPayload.subarray(0, 40), truncatedPayload.subarray(40)], undefined],
+    ["malformed JSON", [Buffer.from('{"version":1,,}', "utf8")], undefined],
+    ["invalid UTF-8", [invalidUtf8Payload], undefined],
+    ["invalid production graph", [invalidGraphPayload], /Unexpected production module/u],
+  ];
+  for (const [label, chunks, pattern] of rejectedInputs) {
+    const result = await runCli({ chunks, chunkDelayMs: label === "truncated JSON" ? 10 : 0 });
+    assertCliRejected(result, pattern, label);
+  }
+
+  const partialGraph = Buffer.from(validText.slice(0, 64), "utf8").toString("utf8");
+  const failingStdinPreload = `data:text/javascript,${encodeURIComponent(`
+import { Readable } from "node:stream";
+const partial = Buffer.from(${JSON.stringify(partialGraph)}, "utf8");
+const failingStdin = new Readable({
+  read() {
+    this.push(partial);
+    this.destroy(new Error("simulated stdin read failure"));
+  },
+});
+Object.defineProperty(process, "stdin", { value: failingStdin, configurable: true });
+`)}`;
+  const failedInput = await runCli({
+    nodeArgs: [`--import=${failingStdinPreload}`],
+    keepStdinOpen: true,
+  });
+  assertCliRejected(failedInput, /simulated stdin read failure/u, "failed stdin stream");
 });

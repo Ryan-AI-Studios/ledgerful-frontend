@@ -37,7 +37,7 @@ describe("apiRequest", () => {
     resetInMemoryToken();
     mockFetch.mockReset();
     vi.stubGlobal("window", {
-      location: { search: "", pathname: "/", hash: "" },
+      location: { origin: "http://127.0.0.1:52001", search: "", pathname: "/", hash: "" },
       history: { replaceState: vi.fn() },
       dispatchEvent: vi.fn(),
     });
@@ -175,7 +175,7 @@ describe("apiRequest", () => {
   it("does not authenticate from ?token= in location.search alone", async () => {
     const token = "url-only-token";
     vi.stubGlobal("window", {
-      location: { search: `?token=${token}`, pathname: "/", hash: "" },
+      location: { origin: "http://127.0.0.1:52001", search: `?token=${token}`, pathname: "/", hash: "" },
       history: { replaceState: vi.fn() },
       dispatchEvent: vi.fn(),
     });
@@ -243,7 +243,7 @@ describe("session invalidation (apiFetch / apiRequest)", () => {
     mockFetch.mockReset();
     dispatchSpy = vi.fn();
     vi.stubGlobal("window", {
-      location: { search: "", pathname: "/", hash: "" },
+      location: { origin: "http://127.0.0.1:52001", search: "", pathname: "/", hash: "" },
       history: { replaceState: vi.fn() },
       dispatchEvent: dispatchSpy,
     });
@@ -366,7 +366,7 @@ describe("triggerSoc2Export via apiFetch", () => {
     resetInMemoryToken();
     mockFetch.mockReset();
     vi.stubGlobal("window", {
-      location: { search: "", pathname: "/", hash: "" },
+      location: { origin: "http://127.0.0.1:52001", search: "", pathname: "/", hash: "" },
       history: { replaceState: vi.fn() },
       dispatchEvent: vi.fn(),
       URL: {
@@ -435,7 +435,7 @@ describe("buildApiUrl", () => {
     mockFetch.mockReset();
     delete process.env.NEXT_PUBLIC_LEDGERFUL_API_URL;
     vi.stubGlobal("window", {
-      location: { search: "", pathname: "/", hash: "" },
+      location: { origin: "http://127.0.0.1:52001", search: "", pathname: "/", hash: "" },
       history: { replaceState: vi.fn() },
       dispatchEvent: vi.fn(),
     });
@@ -462,7 +462,7 @@ describe("buildApiUrl", () => {
   it("ignores ?token= query string for authentication", async () => {
     const token = "url-token-456";
     vi.stubGlobal("window", {
-      location: { search: `?token=${token}`, pathname: "/", hash: "" },
+      location: { origin: "http://127.0.0.1:52001", search: `?token=${token}`, pathname: "/", hash: "" },
       history: { replaceState: vi.fn() },
       dispatchEvent: vi.fn(),
     });

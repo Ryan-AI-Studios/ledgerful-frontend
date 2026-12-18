@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { getPageOrigin, resolveApiBase, type ApiBaseConfig } from "@/lib/api-base";
 import { setAuthToken } from "@/lib/utils";
 import { HANDOFF_FAILED_MESSAGE } from "@/lib/session-handoff";
 
@@ -12,6 +13,42 @@ export interface TokenPromptProps {
   handoffFailed?: boolean;
 }
 
+type DestinationKind =
+  | "same-origin-default"
+  | "configured-same-origin"
+  | "configured-cross-origin"
+  | "invalid";
+
+interface AuthDestination {
+  config: ApiBaseConfig;
+  pageOrigin: string | null;
+  kind: Exclude<DestinationKind, "invalid">;
+}
+
+function readAuthDestination(): {
+  destination: AuthDestination | null;
+  error: string | null;
+} {
+  try {
+    const config = resolveApiBase();
+    const pageOrigin = getPageOrigin();
+    const kind: AuthDestination["kind"] = !config.explicit
+      ? "same-origin-default"
+      : pageOrigin !== null && pageOrigin === config.origin
+        ? "configured-same-origin"
+        : "configured-cross-origin";
+    return { destination: { config, pageOrigin, kind }, error: null };
+  } catch (err) {
+    return {
+      destination: null,
+      error:
+        err instanceof Error
+          ? err.message
+          : "The configured API destination is invalid.",
+    };
+  }
+}
+
 export function TokenPrompt({
   onAuthed,
   message,
@@ -19,9 +56,16 @@ export function TokenPrompt({
 }: TokenPromptProps) {
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const { destination, error: destinationError } = readAuthDestination();
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (!destination) {
+      setError(
+        "Token not accepted: the configured API destination is invalid. Fix NEXT_PUBLIC_LEDGERFUL_API_URL and rebuild the dashboard.",
+      );
+      return;
+    }
     // Prefer FormData so paste + submit works even if controlled-state
     // and the native input value briefly diverge (password managers, etc.).
     const fromForm = String(new FormData(e.currentTarget).get("token") ?? "").trim();
@@ -69,6 +113,53 @@ export function TokenPrompt({
           only if you need the token printed to the terminal. The session is
           memory-only — a full page refresh always asks again.
         </p>
+        {destination && (
+          <p
+            className="mb-3 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-xs text-[var(--color-text-secondary)]"
+            data-testid="auth-destination"
+            data-destination-kind={destination.kind}
+          >
+            {destination.kind === "same-origin-default" && (
+              <>
+                Sign in sends your token only to this dashboard&apos;s origin (
+                <code>{destination.config.origin}</code>).
+              </>
+            )}
+            {destination.kind === "configured-same-origin" && (
+              <>
+                Sign in sends your token to the configured API destination (
+                <code>{destination.config.base}</code>), which is the same origin as this
+                dashboard.
+              </>
+            )}
+            {destination.kind === "configured-cross-origin" && (
+              <>
+                Sign in sends your token to the configured API destination (
+                <code>{destination.config.base}</code>), not to this page&apos;s origin
+                {destination.pageOrigin ? (
+                  <>
+                    {" "}
+                    (<code>{destination.pageOrigin}</code>)
+                  </>
+                ) : (
+                  " (unavailable)"
+                )}
+                . Only sign in if you configured and trust this destination.
+              </>
+            )}
+          </p>
+        )}
+        {!destination && (
+          <p
+            className="mb-3 rounded border border-[var(--color-danger)] bg-[var(--color-surface)] px-3 py-2 text-xs text-[var(--color-danger)]"
+            role="alert"
+            data-testid="auth-destination"
+            data-destination-kind="invalid"
+          >
+            Sign-in is unavailable: {destinationError} Fix{" "}
+            <code>NEXT_PUBLIC_LEDGERFUL_API_URL</code> and rebuild the dashboard.
+          </p>
+        )}
         <form onSubmit={handleSubmit} className="flex flex-col gap-3">
           <input
             type="password"

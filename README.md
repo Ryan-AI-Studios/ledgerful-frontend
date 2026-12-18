@@ -9,11 +9,13 @@ npm install
 npm run dev
 ```
 
-The dev server starts on port 52001. The dashboard connects to the Ledgerful daemon at the URL specified by `NEXT_PUBLIC_LEDGERFUL_API_URL` (default `http://127.0.0.1:52001`, see `.env.example`). If the daemon is unavailable, the dashboard falls back to mock data so the UI remains functional for development.
+The dev server starts on port 52001. By default, a browser connects to the origin that served the dashboard (same protocol, host and port) for REST requests, `/api/events` SSE and same-origin `#c=` handoff, so an embedded daemon bound to a custom loopback port works without rebuilding. Non-browser/build contexts without an override keep the local default `http://127.0.0.1:52001`. If the daemon is unavailable, the dashboard falls back to mock data so the UI remains functional for development.
 
-Production builds require a **loopback** API base by default. To bake a non-loopback `NEXT_PUBLIC_LEDGERFUL_API_URL` into the bundle, set `ALLOW_REMOTE_DAEMON=1` (documented in `.env.example`).
+For a **standalone** deployment or a `next dev` server on a different port than the daemon, set `NEXT_PUBLIC_LEDGERFUL_API_URL` explicitly at build time (see `.env.example`). The full URL, including any base path (for example `https://daemon.example:7443/ledgerful` → `.../ledgerful/api/*`), is preserved; malformed values fail closed instead of falling back. The Sign in screen always names the destination origin, and highlights when the configured origin differs from the page before a manually pasted token is submitted. Automatic `#c=` handoff stays strictly same-origin and never forwards a credential across origins; daemon API fetches, session exchange and SSE refuse redirects.
 
-> **Note:** The dev server and daemon both default to port 52001. For live-data development, either run the daemon on a different port and set `NEXT_PUBLIC_LEDGERFUL_API_URL` accordingly, or start the dev server on an alternate port (`npm run dev -- --port 3000`).
+Production builds require a **loopback** API base by default. To bake a non-loopback `NEXT_PUBLIC_LEDGERFUL_API_URL` into the bundle, set `ALLOW_REMOTE_DAEMON=1` (documented in `.env.example`). The CSP `connect-src` origin is derived from the same build-time value, so an explicit standalone origin must be set when building.
+
+> **Note:** The dev server and daemon both default to port 52001. For live-data development with the dev server on another port (for example `npm run dev -- --port 3000`), set `NEXT_PUBLIC_LEDGERFUL_API_URL=http://127.0.0.1:52001` (or the daemon's actual bound origin) in `.env.local` so the browser does not assume the dev server itself is the API.
 
 ## Build
 

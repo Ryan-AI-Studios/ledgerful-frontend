@@ -15,6 +15,8 @@ import {
   setAuthToken,
 } from "../utils";
 
+const originalApiUrl = process.env.NEXT_PUBLIC_LEDGERFUL_API_URL;
+
 describe("parseSseFrame", () => {
   it("parses event + single data line", () => {
     const frame = parseSseFrame("event: daemon\ndata: {\"a\":1}");
@@ -234,13 +236,14 @@ describe("connectDaemonEvents", () => {
 
   beforeEach(() => {
     resetInMemoryToken();
+    delete process.env.NEXT_PUBLIC_LEDGERFUL_API_URL;
     timers.length = 0;
     states = [];
     events = [];
     fetchImpl = vi.fn();
     dispatchSpy = vi.fn();
     vi.stubGlobal("window", {
-      location: { search: "", pathname: "/", hash: "" },
+      location: { origin: "http://127.0.0.1:52001", search: "", pathname: "/", hash: "" },
       history: { replaceState: vi.fn() },
       dispatchEvent: dispatchSpy,
     });
@@ -249,6 +252,11 @@ describe("connectDaemonEvents", () => {
   afterEach(() => {
     resetInMemoryToken();
     vi.unstubAllGlobals();
+    if (originalApiUrl === undefined) {
+      delete process.env.NEXT_PUBLIC_LEDGERFUL_API_URL;
+    } else {
+      process.env.NEXT_PUBLIC_LEDGERFUL_API_URL = originalApiUrl;
+    }
   });
 
   const schedule = (fn: () => void, ms: number) => {
@@ -572,5 +580,159 @@ describe("connectDaemonEvents", () => {
     stop();
     expect(states).toContain("stopped");
     expect(abortSignal?.aborted).toBe(true);
+  });
+
+  it("uses the serving origin on a non-default port for /api/events and denies redirects", async () => {
+    vi.stubGlobal("window", {
+      location: { origin: "http://127.0.0.1:55267", search: "", pathname: "/", hash: "" },
+      history: { replaceState: vi.fn() },
+      dispatchEvent: dispatchSpy,
+    });
+    setAuthToken("synthetic-sse-token");
+    fetchImpl.mockResolvedValueOnce(
+      makeResponse(200, streamFromChunks(["event: daemon\ndata: {}\n\n"])),
+    );
+
+    const { stop } = connectDaemonEvents({
+      onEvent: (name, data) => events.push({ name, data }),
+      onStateChange: (s) => states.push(s),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      getToken: () => getAuthToken(),
+      schedule,
+      random: () => 1,
+      stableAfterMs: 50,
+    });
+
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalled());
+    const [calledUrl, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(calledUrl).toBe("http://127.0.0.1:55267/api/events");
+    expect(calledUrl).not.toContain("synthetic-sse-token");
+    expect(init.cache).toBe("no-store");
+    expect(init.redirect).toBe("error");
+    expect(new Headers(init.headers as HeadersInit).get("Authorization")).toBe(
+      "Bearer synthetic-sse-token",
+    );
+    stop();
+  });
+
+  it("preserves an explicit standalone base path on the event endpoint", async () => {
+    process.env.NEXT_PUBLIC_LEDGERFUL_API_URL = "https://daemon.example:7443/ledgerful/";
+    vi.stubGlobal("window", {
+      location: { origin: "http://127.0.0.1:55267", search: "", pathname: "/", hash: "" },
+      history: { replaceState: vi.fn() },
+      dispatchEvent: dispatchSpy,
+    });
+    setAuthToken("synthetic-standalone-token");
+    fetchImpl.mockResolvedValueOnce(
+      makeResponse(200, streamFromChunks(["event: daemon\ndata: {}\n\n"])),
+    );
+
+    const { stop } = connectDaemonEvents({
+      onEvent: (name, data) => events.push({ name, data }),
+      onStateChange: (s) => states.push(s),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      getToken: () => getAuthToken(),
+      schedule,
+      random: () => 1,
+      stableAfterMs: 50,
+    });
+
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalled());
+    const [calledUrl, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(calledUrl).toBe("https://daemon.example:7443/ledgerful/api/events");
+    expect(init.redirect).toBe("error");
+    expect(new Headers(init.headers as HeadersInit).get("Authorization")).toBe(
+      "Bearer synthetic-standalone-token",
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("refuses to send Authorization when the resolved event URL origin mismatches", async () => {
+    vi.stubGlobal("window", {
+      location: { origin: "http://127.0.0.1:55267", search: "", pathname: "/", hash: "" },
+      history: { replaceState: vi.fn() },
+      dispatchEvent: dispatchSpy,
+    });
+    setAuthToken("synthetic-mismatch-token");
+
+    const { stop } = connectDaemonEvents({
+      onEvent: (name, data) => events.push({ name, data }),
+      onStateChange: (s) => states.push(s),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      getToken: () => getAuthToken(),
+      buildUrl: () => "http://127.0.0.1:55268/api/events",
+      schedule,
+      random: () => 1,
+    });
+
+    await vi.waitFor(() => expect(states).toContain("fallback"));
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(getAuthToken()).toBe("synthetic-mismatch-token");
+    stop();
+  });
+
+  it("fails closed for a malformed explicit API base without fetching", async () => {
+    process.env.NEXT_PUBLIC_LEDGERFUL_API_URL = "ftp://127.0.0.1:55267";
+    vi.stubGlobal("window", {
+      location: { origin: "http://127.0.0.1:55267", search: "", pathname: "/", hash: "" },
+      history: { replaceState: vi.fn() },
+      dispatchEvent: dispatchSpy,
+    });
+    setAuthToken("synthetic-malformed-token");
+
+    const { stop } = connectDaemonEvents({
+      onEvent: (name, data) => events.push({ name, data }),
+      onStateChange: (s) => states.push(s),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      getToken: () => getAuthToken(),
+      schedule,
+      random: () => 1,
+    });
+
+    await vi.waitFor(() => expect(states).toContain("fallback"));
+    expect(fetchImpl).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it("does not follow a redirect response and reconnects on the resolved origin", async () => {
+    vi.stubGlobal("window", {
+      location: { origin: "http://127.0.0.1:55267", search: "", pathname: "/", hash: "" },
+      history: { replaceState: vi.fn() },
+      dispatchEvent: dispatchSpy,
+    });
+    setAuthToken("synthetic-redirect-token");
+    fetchImpl
+      .mockResolvedValueOnce(makeResponse(302))
+      .mockResolvedValueOnce(
+        makeResponse(200, streamFromChunks(["event: daemon\ndata: {}\n\n"])),
+      );
+
+    const { stop } = connectDaemonEvents({
+      onEvent: (name, data) => events.push({ name, data }),
+      onStateChange: (s) => states.push(s),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      getToken: () => getAuthToken(),
+      schedule,
+      random: () => 0,
+      stableAfterMs: 60_000,
+      maxUnstableFailures: 3,
+    });
+
+    await vi.waitFor(() => {
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(states).toContain("reconnecting");
+    });
+    const firstInit = fetchImpl.mock.calls[0][1] as RequestInit;
+    expect(firstInit.redirect).toBe("error");
+    expect(events).toHaveLength(0);
+    expect(states).not.toContain("live");
+
+    flushTimers();
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(fetchImpl.mock.calls[1][0]).toBe("http://127.0.0.1:55267/api/events");
+    expect((fetchImpl.mock.calls[1][1] as RequestInit).redirect).toBe("error");
+    stop();
   });
 });
