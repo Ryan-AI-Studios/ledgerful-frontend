@@ -1,4 +1,5 @@
 import { maybeInvalidateSession } from "./api";
+import { assertApiUrlOrigin, resolveApiBase } from "./api-base";
 import type { DaemonEvent } from "./types";
 import { buildApiUrl, getAuthGeneration, getAuthToken } from "./utils";
 
@@ -274,7 +275,17 @@ export function connectDaemonEvents(
     // (Backoff path briefly sets "reconnecting" while waiting on the timer.)
     setState("connecting");
 
-    const url = buildUrl();
+    let url: string;
+    try {
+      // Resolve and verify the final event URL before attaching any credential.
+      const base = resolveApiBase();
+      url = buildUrl();
+      assertApiUrlOrigin(url, base.origin);
+    } catch {
+      // Misconfigured or mismatched destination: fail closed, do not guess.
+      setState("fallback");
+      return;
+    }
     const token = getToken();
     const generation = getAuthGeneration();
     controller = new AbortController();
@@ -294,6 +305,8 @@ export function connectDaemonEvents(
         signal,
         // No cache: stream must be live
         cache: "no-store",
+        // Never follow redirects with a bearer token.
+        redirect: "error",
       });
     } catch (err) {
       if (stopped || (err instanceof DOMException && err.name === "AbortError")) {
@@ -305,6 +318,12 @@ export function connectDaemonEvents(
     }
 
     if (stopped) return;
+
+    // A redirect was refused (or returned by a mock): never read or follow it.
+    if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+      scheduleReconnect();
+      return;
+    }
 
     // Auth hard-stop (DoD-4): invalidate session, do not reconnect.
     if (res.status === 401 || res.status === 403) {

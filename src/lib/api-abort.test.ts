@@ -41,7 +41,7 @@ describe("shared API request lifecycle", () => {
     vi.stubGlobal("fetch", mockFetch);
     dispatch = vi.fn();
     vi.stubGlobal("window", {
-      location: { search: "", pathname: "/", hash: "" },
+      location: { origin: "http://127.0.0.1:52001", search: "", pathname: "/", hash: "" },
       history: { replaceState: vi.fn() },
       dispatchEvent: dispatch,
     });
@@ -94,7 +94,7 @@ describe("shared API request lifecycle", () => {
     await expect(apiGet<{ value: number }>("/ordinary")).resolves.toEqual({ value: 7 });
     const init = mockFetch.mock.calls[0][1] as RequestInit;
     expect(init.cache).toBeUndefined();
-    expect(init.redirect).toBeUndefined();
+    expect(init.redirect).toBe("error");
 
     mockFetch.mockResolvedValueOnce({
       ok: false,

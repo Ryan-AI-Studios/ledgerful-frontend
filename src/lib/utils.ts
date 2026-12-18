@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { buildApiUrlForBase, resolveApiBase } from "./api-base";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -31,22 +32,10 @@ export function buildApiUrl(
   path: string,
   params?: Record<string, string | undefined>,
 ): string {
-  const search = new URLSearchParams();
-
-  if (params) {
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null && value !== "") search.set(key, value);
-    });
-  }
-
-  const query = search.toString();
-  // Default to the local daemon URL so the static export can reach the backend
-  // without relying on Next.js rewrites (which do not apply to `output: "export"`).
-  // Override with NEXT_PUBLIC_LEDGERFUL_API_URL for a different host or proxy.
-  const base =
-    process.env.NEXT_PUBLIC_LEDGERFUL_API_URL ?? "http://127.0.0.1:52001";
-  const prefix = base.replace(/\/$/, "");
-  return `${prefix}/api${path}${query ? `?${query}` : ""}`;
+  // Browser default: the serving origin (works for embedded/custom loopback
+  // ports without Next.js rewrites). Non-browser default: local daemon.
+  // Explicit NEXT_PUBLIC_LEDGERFUL_API_URL still overrides, including base path.
+  return buildApiUrlForBase(resolveApiBase(), path, params);
 }
 
 export function formatRelativeTime(date: Date | string): string {

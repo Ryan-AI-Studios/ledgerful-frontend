@@ -16,6 +16,27 @@ const HANDOFF_CODE = "a".repeat(64);
 const SESSION_TOKEN = "b".repeat(64);
 const SHORT_HEX = "AbCdEf0123456789";
 
+function stubBrowser(origin: string) {
+  const location = { origin, pathname: "/", search: "", hash: "" };
+  vi.stubGlobal("window", {
+    location,
+    history: {
+      replaceState: vi.fn(
+        (_data: unknown, _unused: string, url?: string | URL | null) => {
+          if (typeof url === "string") {
+            const next = new URL(url, origin);
+            location.pathname = next.pathname;
+            location.search = next.search;
+            location.hash = next.hash;
+          }
+        },
+      ),
+    },
+    dispatchEvent: vi.fn(),
+  });
+  return location;
+}
+
 describe("session-handoff", () => {
   const originalApiUrl = process.env.NEXT_PUBLIC_LEDGERFUL_API_URL;
 
@@ -93,14 +114,62 @@ describe("session-handoff", () => {
       expect(isSameOriginApiBase()).toBe(true);
     });
 
-    it("returns false when API base is cross-origin (default daemon vs jsdom host)", () => {
-      // Default base is http://127.0.0.1:52001; jsdom is typically http://localhost:3000
+    it("returns true in a browser by default (serving origin, jsdom host)", () => {
       delete process.env.NEXT_PUBLIC_LEDGERFUL_API_URL;
+      expect(isSameOriginApiBase()).toBe(true);
+    });
+
+    it("returns true for a same-origin non-default port (default and explicit)", () => {
+      stubBrowser("http://127.0.0.1:55267");
+      delete process.env.NEXT_PUBLIC_LEDGERFUL_API_URL;
+      expect(isSameOriginApiBase()).toBe(true);
+      process.env.NEXT_PUBLIC_LEDGERFUL_API_URL = "http://127.0.0.1:55267";
+      expect(isSameOriginApiBase()).toBe(true);
+    });
+
+    it("returns false for a different port", () => {
+      stubBrowser("http://127.0.0.1:55267");
+      process.env.NEXT_PUBLIC_LEDGERFUL_API_URL = "http://127.0.0.1:52001";
+      expect(isSameOriginApiBase()).toBe(false);
+    });
+
+    it("returns false for a different host", () => {
+      stubBrowser("http://localhost:55267");
+      process.env.NEXT_PUBLIC_LEDGERFUL_API_URL = "http://127.0.0.1:55267";
+      expect(isSameOriginApiBase()).toBe(false);
+    });
+
+    it("returns false for a different scheme", () => {
+      stubBrowser("http://127.0.0.1:55267");
+      process.env.NEXT_PUBLIC_LEDGERFUL_API_URL = "https://127.0.0.1:55267";
+      expect(isSameOriginApiBase()).toBe(false);
+    });
+
+    it("handles IPv6 loopback same origin and port differences", () => {
+      stubBrowser("http://[::1]:55267");
+      delete process.env.NEXT_PUBLIC_LEDGERFUL_API_URL;
+      expect(isSameOriginApiBase()).toBe(true);
+      process.env.NEXT_PUBLIC_LEDGERFUL_API_URL = "http://[::1]:55267";
+      expect(isSameOriginApiBase()).toBe(true);
+      process.env.NEXT_PUBLIC_LEDGERFUL_API_URL = "http://[::1]:55268";
       expect(isSameOriginApiBase()).toBe(false);
     });
 
     it("returns false for an explicit remote API base", () => {
       process.env.NEXT_PUBLIC_LEDGERFUL_API_URL = "https://api.example.com";
+      expect(isSameOriginApiBase()).toBe(false);
+    });
+
+    it("returns false for malformed explicit bases (fail closed)", () => {
+      stubBrowser("http://127.0.0.1:55267");
+      process.env.NEXT_PUBLIC_LEDGERFUL_API_URL = "not a url";
+      expect(isSameOriginApiBase()).toBe(false);
+      process.env.NEXT_PUBLIC_LEDGERFUL_API_URL = "http://127.0.0.1:55267?x=1";
+      expect(isSameOriginApiBase()).toBe(false);
+    });
+
+    it("returns false outside a browser", () => {
+      vi.stubGlobal("window", undefined);
       expect(isSameOriginApiBase()).toBe(false);
     });
   });
@@ -175,6 +244,37 @@ describe("session-handoff", () => {
       const url = mockFetch.mock.calls[0][0] as string;
       expect(url).not.toContain(HANDOFF_CODE);
       expect(url).not.toContain("?");
+    });
+
+    it("refuses cross-origin exchange without issuing a request", async () => {
+      process.env.NEXT_PUBLIC_LEDGERFUL_API_URL = "https://api.example.com";
+      const mockFetch = vi.fn();
+      global.fetch = mockFetch;
+
+      await expect(exchangeHandoffCode(HANDOFF_CODE)).rejects.toThrow(/same-origin/i);
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it("denies redirects on exchange and never puts the code in the URL", async () => {
+      process.env.NEXT_PUBLIC_LEDGERFUL_API_URL = window.location.origin;
+      const mockFetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 302,
+        statusText: "Found",
+        headers: new Headers({ Location: "https://unrelated.example/" }),
+        json: async () => ({}),
+      } as Response);
+      global.fetch = mockFetch;
+
+      await expect(exchangeHandoffCode(HANDOFF_CODE)).rejects.toMatchObject({
+        status: 302,
+      });
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(`${window.location.origin}/api/session/exchange`);
+      expect(url).not.toContain(HANDOFF_CODE);
+      expect(init.redirect).toBe("error");
+      expect(new Headers(init.headers).get("Authorization")).toBeNull();
     });
   });
 
@@ -291,6 +391,100 @@ describe("session-handoff", () => {
       window.location.hash = `#c=${HANDOFF_CODE}`;
       expect(beginHandoffExchange()).toBeNull();
       expect(window.location.hash).toBe(`#c=${HANDOFF_CODE}`);
+    });
+
+    const crossOriginCases: Array<[string, string, string]> = [
+      ["different port", "http://127.0.0.1:55267", "http://127.0.0.1:52001"],
+      ["different scheme", "http://127.0.0.1:55267", "https://127.0.0.1:55267"],
+      ["different host", "http://127.0.0.1:55267", "http://localhost:55267"],
+      ["different IPv6 port", "http://[::1]:55267", "http://[::1]:55268"],
+    ];
+
+    it.each(crossOriginCases)("refuses automatic handoff to a %s", (_label, pageOrigin, base) => {
+      const location = stubBrowser(pageOrigin);
+      location.hash = `#c=${HANDOFF_CODE}`;
+      process.env.NEXT_PUBLIC_LEDGERFUL_API_URL = base;
+      const mockFetch = vi.fn();
+      global.fetch = mockFetch;
+
+      expect(shouldBootstrapHandoff()).toBe(false);
+      expect(beginHandoffExchange()).toBeNull();
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(location.hash).toBe(`#c=${HANDOFF_CODE}`);
+    });
+
+    it("fails closed for a malformed explicit base without consuming the hash", () => {
+      const location = stubBrowser("http://127.0.0.1:55267");
+      location.hash = `#c=${HANDOFF_CODE}`;
+      process.env.NEXT_PUBLIC_LEDGERFUL_API_URL = "://not-a-url";
+      const mockFetch = vi.fn();
+      global.fetch = mockFetch;
+
+      expect(shouldBootstrapHandoff()).toBe(false);
+      expect(beginHandoffExchange()).toBeNull();
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(location.hash).toBe(`#c=${HANDOFF_CODE}`);
+    });
+
+    it("exchanges on a same-origin non-default serving port and denies redirects", async () => {
+      const location = stubBrowser("http://127.0.0.1:55267");
+      location.hash = `#c=${HANDOFF_CODE}`;
+      const mockFetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ token: SESSION_TOKEN }),
+      } as Response);
+      global.fetch = mockFetch;
+
+      const token = await beginHandoffExchange();
+
+      expect(token).toBe(SESSION_TOKEN);
+      expect(getAuthToken()).toBe(SESSION_TOKEN);
+      expect(location.hash).toBe("");
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe("http://127.0.0.1:55267/api/session/exchange");
+      expect(init.redirect).toBe("error");
+      expect(init.body).toBe(JSON.stringify({ code: HANDOFF_CODE }));
+      expect(new Headers(init.headers).get("Authorization")).toBeNull();
+    });
+
+    it("preserves an explicit same-origin base path for exchange", async () => {
+      const location = stubBrowser("http://127.0.0.1:55267");
+      location.hash = `#c=${HANDOFF_CODE}`;
+      process.env.NEXT_PUBLIC_LEDGERFUL_API_URL = "http://127.0.0.1:55267/ledgerful/";
+      const mockFetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ token: SESSION_TOKEN }),
+      } as Response);
+      global.fetch = mockFetch;
+
+      await expect(beginHandoffExchange()).resolves.toBe(SESSION_TOKEN);
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe("http://127.0.0.1:55267/ledgerful/api/session/exchange");
+      expect(init.redirect).toBe("error");
+    });
+
+    it("does not set a token when exchange is redirected", async () => {
+      const location = stubBrowser("http://127.0.0.1:55267");
+      location.hash = `#c=${HANDOFF_CODE}`;
+      const mockFetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 302,
+        statusText: "Found",
+        headers: new Headers({ Location: "https://unrelated.example/" }),
+        json: async () => ({}),
+      } as Response);
+      global.fetch = mockFetch;
+
+      await expect(beginHandoffExchange()).rejects.toMatchObject({ status: 302 });
+      expect(getAuthToken()).toBeNull();
+      expect(location.hash).toBe("");
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      const init = mockFetch.mock.calls[0][1] as RequestInit;
+      expect(init.redirect).toBe("error");
+      expect(new Headers(init.headers).get("Authorization")).toBeNull();
     });
   });
 

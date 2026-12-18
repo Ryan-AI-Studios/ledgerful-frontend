@@ -130,14 +130,27 @@ export function assertApiBaseAllowed(
     return;
   }
 
-  let hostname: string;
+  let url: URL;
   try {
-    hostname = new URL(apiUrl).hostname;
+    url = new URL(apiUrl);
   } catch {
     throw new Error(
       `[Ledgerful Security Guard] NEXT_PUBLIC_LEDGERFUL_API_URL is not a valid URL ('${apiUrl}').`,
     );
   }
+  if (
+    apiUrl !== apiUrl.trim() ||
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.search !== "" ||
+    url.hash !== ""
+  ) {
+    throw new Error(
+      "[Ledgerful Security Guard] NEXT_PUBLIC_LEDGERFUL_API_URL must be an absolute http(s) URL without credentials, query or fragment.",
+    );
+  }
+  const hostname = url.hostname;
 
   if (isLoopbackHost(hostname)) {
     return;

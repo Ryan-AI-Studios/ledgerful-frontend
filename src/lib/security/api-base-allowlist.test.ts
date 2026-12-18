@@ -78,4 +78,27 @@ describe("assertApiBaseAllowed", () => {
       /not a valid URL/,
     );
   });
+
+  it("throws for malformed explicit bases without relaxing the loopback allowlist", () => {
+    for (const malformed of [
+      "ftp://127.0.0.1:52001",
+      "http://user:pass@127.0.0.1:52001",
+      "http://127.0.0.1:52001/prefix?x=1",
+      "http://127.0.0.1:52001/#frag",
+      " http://127.0.0.1:52001",
+    ]) {
+      expect(() => assertApiBaseAllowed(malformed, undefined)).toThrow(
+        /absolute http\(s\) URL/,
+      );
+      expect(() => assertApiBaseAllowed(malformed, "1")).toThrow(
+        /absolute http\(s\) URL/,
+      );
+    }
+  });
+
+  it("still allows an explicit loopback base with a path prefix", () => {
+    expect(() =>
+      assertApiBaseAllowed("http://127.0.0.1:55267/ledgerful/", undefined),
+    ).not.toThrow();
+  });
 });

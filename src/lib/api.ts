@@ -1,5 +1,6 @@
 import { SESSION_INVALID_EVENT } from "./events";
-import { buildApiUrl, getAuthGeneration, getAuthToken, resetInMemoryToken } from "./utils";
+import { buildApiUrlForBase, resolveApiBase } from "./api-base";
+import { getAuthGeneration, getAuthToken, resetInMemoryToken } from "./utils";
 
 export class ApiError extends Error {
   status: number;
@@ -52,14 +53,22 @@ export async function apiFetch(
   init?: RequestInit,
   params?: Record<string, string | undefined>,
 ): Promise<Response> {
+  // Resolve and verify the final destination before attaching any credential.
+  const base = resolveApiBase();
+  const url = buildApiUrlForBase(base, path, params);
   const token = getAuthToken();
   const generation = getAuthGeneration();
   const headers = new Headers(init?.headers);
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
-  const res = await fetch(buildApiUrl(path, params), { ...init, headers });
+  // Never follow redirects for daemon API calls (exchange, REST or SSE):
+  // a redirect could forward a bearer token or handoff code.
+  const res = await fetch(url, { ...init, headers, redirect: "error" });
   init?.signal?.throwIfAborted();
+  if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+    throw new ApiError(res.status, "Unexpected redirect from API");
+  }
   maybeInvalidateSession(res.status, token, generation);
   return res;
 }
