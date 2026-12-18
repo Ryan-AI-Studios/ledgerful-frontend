@@ -3,7 +3,7 @@
  * Order: method → origin → auth → size → quota → parse → deep-validate → insert.
  * verify_jwt remains false; custom bar-raising header is the credential check.
  */
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { createClient } from "@supabase/supabase-js";
 import {
   handleTelemetryRequest,
   serviceRoleKey,
