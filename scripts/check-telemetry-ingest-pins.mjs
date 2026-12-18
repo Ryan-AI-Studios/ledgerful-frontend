@@ -313,7 +313,16 @@ function resolveNpmModule(specifier, redirects, modules) {
   return undefined;
 }
 
-function main() {
+async function readStdinUtf8() {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let input = "";
+  for await (const chunk of process.stdin) {
+    input += typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
+  }
+  return input + decoder.decode();
+}
+
+async function main() {
   try {
     const mode = process.argv.slice(2);
     requirePin(mode.length === 0 || (mode.length === 1 && mode[0] === "--resolved-graph"),
@@ -321,15 +330,16 @@ function main() {
     const config = JSON.parse(readFileSync(new URL("deno.json", functionRoot), "utf8"));
     const lock = JSON.parse(readFileSync(new URL("deno.lock", functionRoot), "utf8"));
     verifyLock(config, lock);
-    if (mode.length) verifyProductionGraph(JSON.parse(readFileSync(0, "utf8")), lock);
+    if (mode.length) verifyProductionGraph(JSON.parse(await readStdinUtf8()), lock);
     console.log(`check-telemetry-ingest-pins: ${mode.length ? "resolved production imports" : "config and registry lock"} verified`);
   } catch (error) {
-    console.error(`check-telemetry-ingest-pins: ${error.message}`);
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`check-telemetry-ingest-pins: ${message}`);
     process.exitCode = 1;
   }
 }
 
 if (process.argv[1] !== undefined &&
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  main();
+  await main();
 }
