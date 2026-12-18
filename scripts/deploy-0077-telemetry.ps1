@@ -1,4 +1,5 @@
 # Deploy 0077 telemetry-ingest hardening to Supabase.
+# Prebuilt digest-verified deploy route: see docs/telemetry-prebuilt-deploy.md.
 # Requires: SUPABASE_ACCESS_TOKEN, project linked (ref scmxtnjqqklvcwyeouvj)
 # Usage (PowerShell):
 #   $env:SUPABASE_ACCESS_TOKEN = "<personal access token from supabase.com/dashboard/account/tokens>"
