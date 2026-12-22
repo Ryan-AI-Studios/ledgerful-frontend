@@ -12,7 +12,6 @@ import {
   graphLabelColumns,
   shortenGraphLabel,
   LABEL_HALO_WIDTH,
-  NODE_SHAPE_HALF,
 } from "@/lib/graph-layout";
 import {
   type SideRoom,
@@ -25,6 +24,7 @@ import {
   preserveViewCentre,
   keepPointInView,
   revealPointInView,
+  growRoom,
   withGap,
   revealPointReadably,
   zoomAroundCentre,
@@ -37,6 +37,8 @@ interface GraphCanvasProps {
   searchActive?: boolean;
   searchMatchIds?: readonly string[];
   activeMatchId?: string | null;
+  /** Changes when the reader asks for the active match again. */
+  revealRequest?: number;
 }
 
 const DRAG_THRESHOLD = 4;
@@ -45,9 +47,12 @@ const SEARCH_REVEAL_MARGIN = 64;
 /** Space between the edge and a node that had to be moved into view, in CSS pixels. */
 const REVEAL_GAP = 12;
 
+const FOCUS_RING_RADIUS = 20;
+const FOCUS_RING_WIDTH = 2.5;
+
 /** The drawn size of a focused node around its centre in CSS pixels: ring and label, nothing more. */
 function focusedNodeRoom(node: PositionedGraphNode, scale: number, labelRoom: number): SideRoom {
-  const ring = NODE_SHAPE_HALF + 10;
+  const ring = FOCUS_RING_RADIUS + FOCUS_RING_WIDTH / 2;
   const size = graphLabelSize(scale, labelRoom);
   const labelHalfWidth = (graphLabelColumns(shortenGraphLabel(node.label, size.maxChars)) * size.charWidth) / 2;
   const side = Math.max(ring, labelHalfWidth + LABEL_HALO_WIDTH / 2) * scale;
@@ -60,15 +65,22 @@ function focusedNodeRoom(node: PositionedGraphNode, scale: number, labelRoom: nu
   };
 }
 
-/** Room for a search match: the drawn node, and at least the search margin on each side. */
-function searchMatchRoom(node: PositionedGraphNode, scale: number, labelRoom: number): SideRoom {
+/** Room for a search match: the drawn node, and the search margin on each side where it fits. */
+function searchMatchRoom(
+  node: PositionedGraphNode,
+  scale: number,
+  labelRoom: number,
+  width: number,
+  height: number,
+): SideRoom {
   const room = focusedNodeRoom(node, scale, labelRoom);
-  return {
-    left: Math.max(SEARCH_REVEAL_MARGIN, room.left + REVEAL_GAP),
-    right: Math.max(SEARCH_REVEAL_MARGIN, room.right + REVEAL_GAP),
-    top: Math.max(SEARCH_REVEAL_MARGIN, room.top + REVEAL_GAP),
-    bottom: Math.max(SEARCH_REVEAL_MARGIN, room.bottom + REVEAL_GAP),
-  };
+  const wanted = (side: number) => Math.max(SEARCH_REVEAL_MARGIN, side + REVEAL_GAP);
+  return growRoom(
+    room,
+    { left: wanted(room.left), right: wanted(room.right), top: wanted(room.top), bottom: wanted(room.bottom) },
+    width,
+    height,
+  );
 }
 
 /** A finger scrolls the page while the whole graph is in view, and moves the graph once the reader has zoomed in. */
@@ -83,6 +95,7 @@ export function GraphCanvas({
   searchActive = false,
   searchMatchIds = [],
   activeMatchId = null,
+  revealRequest = 0,
 }: GraphCanvasProps) {
   const labelRoom = useMemo(() => graphLabelRoom(layout.nodes), [layout.nodes]);
   const [viewBox, setViewBox] = useState<ViewBox>({ x: 0, y: 0, scale: 1 });
@@ -160,8 +173,11 @@ export function GraphCanvas({
       // or the current search match while the reader is still in the search box.
       // This move is not the reader's own, so a view that was fitted goes on being fitted.
       const inSearchBox = document.activeElement?.getAttribute("type") === "search";
-      const keptId = focusedNodeIdRef.current ?? (inSearchBox ? activeMatchIdRef.current : null);
-      const focused = keptId === null ? undefined : nodeById.get(keptId);
+      const focusedId = focusedNodeIdRef.current;
+      const matchId = inSearchBox ? activeMatchIdRef.current : null;
+      // A focused node that a new graph no longer holds does not stand in for the match.
+      const focused = (focusedId === null ? undefined : nodeById.get(focusedId))
+        ?? (matchId === null ? undefined : nodeById.get(matchId));
       const keepFocused = (before: ViewBox, after: ViewBox) =>
         focused && previous.width > 0 && previous.height > 0
           ? keepPointInView(before, previous.width, previous.height, after, width, height, focused,
@@ -293,10 +309,10 @@ export function GraphCanvas({
         current.width,
         current.height,
         { x: node.x, y: node.y },
-        searchMatchRoom(node, prev.scale, labelRoom),
+        searchMatchRoom(node, prev.scale, labelRoom, current.width, current.height),
       ),
     );
-  }, [searchActive, activeMatchId, nodeById, labelRoom]);
+  }, [searchActive, activeMatchId, revealRequest, nodeById, labelRoom]);
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || !event.isPrimary) return;
@@ -524,10 +540,10 @@ export function GraphCanvas({
                 {isFocused && (
                   <circle
                     data-focus-ring="true"
-                    r="20"
+                    r={FOCUS_RING_RADIUS}
                     fill="none"
                     stroke="var(--color-primary)"
-                    strokeWidth={2.5}
+                    strokeWidth={FOCUS_RING_WIDTH}
                     className="pointer-events-none"
                   />
                 )}

@@ -300,10 +300,18 @@ function splitCharacters(text: string): string[] {
   return Array.from(graphemes.segment(text), (part) => part.segment);
 }
 
+/** Letters and vowel signs that take their own room: an Indic character can hold several, a letter with accents one. */
+const LETTER_WITH_ROOM = /[\p{L}\p{Mc}]/gu;
+
+function characterColumns(character: string): number {
+  if (WIDE_CHARACTER.test(character)) return 2;
+  return Math.max(1, character.match(LETTER_WITH_ROOM)?.length ?? 0);
+}
+
 /** The room a label takes, counted in Latin letters. */
 export function graphLabelColumns(text: string): number {
   if (PLAIN_TEXT.test(text)) return text.length;
-  return splitCharacters(text).reduce((columns, character) => columns + (WIDE_CHARACTER.test(character) ? 2 : 1), 0);
+  return splitCharacters(text).reduce((columns, character) => columns + characterColumns(character), 0);
 }
 
 /** As many whole characters from the front as fit in `columns`. */

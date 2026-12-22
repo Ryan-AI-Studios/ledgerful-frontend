@@ -838,6 +838,10 @@ describe("visible labels and reading order", () => {
     expect(shortenGraphLabel("漢abcdefghijkle\u0301-customer-account-service.ts")).not.toMatch(/e…/);
     expect(graphLabelColumns("e\u0301")).toBe(1);
     expect(graphLabelColumns("👩\u200d💻")).toBe(2);
+    // A Tamil letter with a sign above, one with its own vowel sign, and a joined Devanagari pair.
+    expect(graphLabelColumns("\u0BA8\u0BCD")).toBe(1);
+    expect(graphLabelColumns("\u0BA8\u0BBF")).toBe(2);
+    expect(graphLabelColumns("\u0915\u094D\u0937\u093F")).toBe(3);
   });
 
   it("leaves the full label untouched on the node for the accessible name and detail panel", () => {
