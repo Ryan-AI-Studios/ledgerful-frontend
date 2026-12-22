@@ -66,7 +66,7 @@ function focusedNodeRoom(node: PositionedGraphNode, scale: number, labelRoom: nu
     right: side,
     top: ring * scale,
     // The label's baseline, plus the part of its letters and outline below that.
-    bottom: Math.max(ring, size.y + size.fontSize * 0.4) * scale,
+    bottom: Math.max(ring, size.y + size.fontSize * 0.25 + LABEL_HALO_WIDTH / 2) * scale,
   };
 }
 
