@@ -426,6 +426,8 @@ async function readPathGeometry(page: Page) {
 
 async function readViewState(page: Page): Promise<ViewState> {
   const svg = page.locator('[role="group"][aria-label="Knowledge graph"] svg');
+  // The drawing stays hidden until its area has been measured.
+  await expect(svg).toBeVisible();
   const viewBox = await svg.getAttribute("viewBox");
   const box = await svg.boundingBox();
   if (!viewBox || !box || box.width <= 0 || box.height <= 0) {

@@ -365,6 +365,8 @@ export function GraphCanvas({
 
   const viewWidth = dimensions.width > 0 ? dimensions.width / viewBox.scale : 1;
   const viewHeight = dimensions.height > 0 ? dimensions.height / viewBox.scale : 1;
+  // Until the drawing area is measured there is no scale to draw at.
+  const isMeasured = dimensions.width > 0 && dimensions.height > 0;
   // A finger scrolls the page while the whole graph is in view. Once the reader
   // has zoomed in, a finger moves the graph.
   const fittedScale = fitViewBox(layout.bounds, dimensions.width, dimensions.height).scale;
@@ -385,6 +387,7 @@ export function GraphCanvas({
         <svg
           className="absolute inset-0 w-full h-full block"
           viewBox={`${viewBox.x} ${viewBox.y} ${viewWidth} ${viewHeight}`}
+          style={{ visibility: isMeasured ? "visible" : "hidden" }}
         >
           <defs>
             <marker
