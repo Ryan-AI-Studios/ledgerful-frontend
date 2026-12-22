@@ -546,8 +546,7 @@ interface Lattice {
   yIndex: Map<number, number>;
   /**
    * Precomputed node ids that each elementary lattice segment passes through
-   * (expanded by the link clearance). Only built for compact lattices so the
-   * 200-node star and cycle stay fast; undefined means check obstacles directly.
+   * (expanded by the link clearance).
    */
   segmentHits: Map<string, string[]>;
 }

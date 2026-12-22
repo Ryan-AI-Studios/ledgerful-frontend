@@ -1259,6 +1259,236 @@ test.describe("graph layout and controls", () => {
     await expect(offscreen).toBeFocused();
   });
 
+  test("a focused node at the edge stays in view when its details open", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, sevenNodeGraph());
+    const canvas = page.getByRole("group", { name: "Knowledge graph" });
+    const positions = await readNodePositions(page);
+    const leftmost = [...positions].sort((a, b) => a.x - b.x || a.y - b.y)[0];
+    const node = page.locator(`[data-node-id="${leftmost.id}"]`);
+    const leftGap = async (locator: Locator) =>
+      (await locator.boundingBox())!.x - (await canvas.boundingBox())!.x;
+    // Pan until the node is close to the left edge, still inside it.
+    await canvas.focus();
+    for (let step = 0; step < 60 && (await leftGap(node)) > 80; step++) {
+      const before = (await readViewState(page)).x;
+      await page.keyboard.press("ArrowRight");
+      await expect.poll(async () => (await readViewState(page)).x).toBeGreaterThan(before);
+    }
+    await node.focus();
+    const before = await readViewState(page);
+    const widthBefore = (await canvas.boundingBox())!.width;
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("complementary", { name: "Node Details" })).toBeVisible();
+    await expect.poll(async () => (await canvas.boundingBox())!.width).toBeLessThan(widthBefore - 100);
+    // The drawing has taken the new width at the reader's own zoom, so this is not the old view squeezed.
+    await expect
+      .poll(async () => {
+        const width = (await canvas.boundingBox())!.width;
+        return Math.abs((await readViewState(page)).width - width / before.scale);
+      })
+      .toBeLessThan(3 / before.scale);
+    await expect(node).toBeFocused();
+    const ring = node.locator('[data-focus-ring="true"]');
+    await expect.poll(async () => leftGap(ring)).toBeGreaterThanOrEqual(-1);
+    const box = (await ring.boundingBox())!;
+    const area = (await canvas.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(area.x + area.width + 1);
+    expect(box.y).toBeGreaterThanOrEqual(area.y - 1);
+    expect(box.y + box.height).toBeLessThanOrEqual(area.y + area.height + 1);
+  });
+
+  test("selecting a node with the keyboard does not stop the graph from fitting later sizes", async ({ page }) => {
+    // Short names and a tall window: focus alone does not move the view, and the
+    // width limits the fit, so opening the details changes it.
+    await page.setViewportSize({ width: 1300, height: 1200 });
+    const nodes = Array.from({ length: 120 }, (_, index) =>
+      wireNode(`file:n${String(index).padStart(3, "0")}`, `n${index}`, "file", 1),
+    );
+    await openGraph(page, { nodes, edges: [], truncated: false });
+    const canvas = page.getByRole("group", { name: "Knowledge graph" });
+    const fitted = await readViewState(page);
+    const positions = await readNodePositions(page);
+    const leftmost = [...positions].sort((a, b) => a.x - b.x || a.y - b.y)[0];
+    await page.locator(`[data-node-id="${leftmost.id}"]`).focus();
+    expect(await readViewState(page)).toEqual(fitted);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("complementary", { name: "Node Details" })).toBeVisible();
+    await expect.poll(async () => (await readViewState(page)).scale).toBeLessThan(fitted.scale * 0.95);
+    const withDetails = await readViewState(page);
+    await canvas.focus();
+    await page.setViewportSize({ width: 1100, height: 1200 });
+    await expect.poll(async () => (await readViewState(page)).scale).toBeLessThan(withDetails.scale * 0.95);
+    // The drawing has taken the new size; the old one squeezed would have a lower height.
+    const drawn = (await canvas.locator("svg").first().boundingBox())!;
+    await expect
+      .poll(async () => {
+        const view = await readViewState(page);
+        return Math.abs(view.height * view.scale - drawn.height);
+      })
+      .toBeLessThan(3);
+    await expect
+      .poll(async () => {
+        const view = await readViewState(page);
+        return Math.abs(view.centerX - fitted.centerX) + Math.abs(view.centerY - fitted.centerY);
+      })
+      .toBeLessThan(1);
+  });
+
+  test("a resize leaves the fitted graph alone when a node with a long name has focus", async ({ page }) => {
+    // The height limits the fit, so moving the first row in would push the last row out.
+    await page.setViewportSize({ width: 1500, height: 1200 });
+    const nodes = Array.from({ length: 23 }, (_, index) =>
+      wireNode(
+        `file:n${String(index).padStart(3, "0")}`,
+        index === 0 ? "customerAccountReconciliationService.ts" : `n${index}`,
+        "file",
+        1,
+      ),
+    );
+    await openGraph(page, { nodes, edges: [], truncated: false });
+    const fitted = await readViewState(page);
+    const first = page.locator('[data-node-id="file:n000"]');
+    await first.focus();
+    expect(await readViewState(page)).toEqual(fitted);
+    await page.setViewportSize({ width: 1500, height: 850 });
+    await expect.poll(async () => (await readViewState(page)).scale).toBeLessThan(fitted.scale * 0.95);
+    await expect(first).toBeFocused();
+    await expectGraphInsideCanvas(page);
+    const resized = await readViewState(page);
+    expect(Math.abs(resized.centerX - fitted.centerX) + Math.abs(resized.centerY - fitted.centerY)).toBeLessThan(1);
+  });
+
+  test("a resize keeps every node in view when the reader zoomed out and a node has focus", async ({ page }) => {
+    await page.setViewportSize({ width: 1500, height: 1200 });
+    const nodes = Array.from({ length: 23 }, (_, index) =>
+      wireNode(
+        `file:n${String(index).padStart(3, "0")}`,
+        index === 0 ? "customerAccountReconciliationService.ts" : `n${index}`,
+        "file",
+        1,
+      ),
+    );
+    await openGraph(page, { nodes, edges: [], truncated: false });
+    const fitted = await readViewState(page);
+    await page.getByRole("group", { name: "Knowledge graph" }).focus();
+    for (let step = 0; step < 3; step++) await page.keyboard.press("-");
+    await expect.poll(async () => (await readViewState(page)).scale).toBeLessThan(fitted.scale * 0.8);
+    const first = page.locator('[data-node-id="file:n000"]');
+    await first.focus();
+    const zoomed = await readViewState(page);
+    // The padded graph is 588 units high; leave just enough room for it at this zoom.
+    const drawn = zoomed.height * zoomed.scale;
+    await page.setViewportSize({ width: 1500, height: Math.round(1200 - (drawn - 588 * zoomed.scale)) });
+    await expect.poll(async () => (await readViewState(page)).height).toBeLessThan(zoomed.height * 0.9);
+    await expect(first).toBeFocused();
+    expect((await readViewState(page)).scale).toBeCloseTo(zoomed.scale, 2);
+    await expectGraphInsideCanvas(page);
+  });
+
+  test("a resize does not bring back a focused node the reader zoomed away from", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, {
+      nodes: ["a.ts", "b.ts", "c.ts"].map((name) => wireNode(`file:${name}`, name, "file", 1)),
+      edges: [],
+      truncated: false,
+    });
+    const canvas = page.getByRole("group", { name: "Knowledge graph" });
+    const target = nodeShapeLocator(page, "file:c.ts");
+    await page.locator('[data-node-id="file:a.ts"]').focus();
+    const box = (await target.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const area = (await canvas.boundingBox())!;
+    const focusedShape = nodeShapeLocator(page, "file:a.ts");
+    for (let step = 0; step < 30 && (await focusedShape.boundingBox())!.x > area.x - 100; step++) {
+      const before = (await readViewState(page)).scale;
+      await page.mouse.wheel(0, -120);
+      await expect.poll(async () => (await readViewState(page)).scale).toBeGreaterThan(before);
+    }
+    expect((await focusedShape.boundingBox())!.x).toBeLessThan(area.x - 90);
+    await expect(page.locator('[data-node-id="file:a.ts"]')).toBeFocused();
+    const zoomed = await readViewState(page);
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await expect.poll(async () => (await readViewState(page)).width).toBeLessThan(zoomed.width - 5);
+    expect(Math.abs((await readViewState(page)).centerX - zoomed.centerX)).toBeLessThan(1);
+  });
+
+  test("widening the window step by step does not pull the view to a focused node", async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 900 });
+    await openGraph(page, {
+      nodes: ["a.ts", "b.ts", "c.ts"].map((name) => wireNode(`file:${name}`, name, "file", 1)),
+      edges: [],
+      truncated: false,
+    });
+    const canvas = page.getByRole("group", { name: "Knowledge graph" });
+    const focusedShape = nodeShapeLocator(page, "file:a.ts");
+    // How far the centre of the focused node is inside the left edge.
+    const inside = async () => {
+      const shape = (await focusedShape.boundingBox())!;
+      return shape.x + shape.width / 2 - (await canvas.boundingBox())!.x;
+    };
+    await page.locator('[data-node-id="file:a.ts"]').focus();
+    const target = (await nodeShapeLocator(page, "file:c.ts").boundingBox())!;
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2);
+    for (let step = 0; step < 30 && (await inside()) > 0; step++) {
+      const before = (await readViewState(page)).scale;
+      await page.mouse.wheel(0, -120);
+      await expect.poll(async () => (await readViewState(page)).scale).toBeGreaterThan(before);
+    }
+    expect(await inside()).toBeLessThan(0);
+    const zoomed = await readViewState(page);
+    // Dragging the window wider brings the centre of the node just back into the area.
+    for (let width = 920; width <= 1200 && (await inside()) < 15; width += 20) {
+      const before = (await canvas.boundingBox())!.width;
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(async () => (await canvas.boundingBox())!.width).toBeGreaterThan(before + 1);
+      await expect
+        .poll(async () => {
+          const view = await readViewState(page);
+          return Math.abs(view.width * zoomed.scale - (await canvas.boundingBox())!.width);
+        })
+        .toBeLessThan(3);
+    }
+    expect(await inside()).toBeGreaterThan(0);
+    expect(Math.abs((await readViewState(page)).centerX - zoomed.centerX)).toBeLessThan(1);
+  });
+
+  test("clearing a search after a resize restores the reader's view around the same centre", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, sevenNodeGraph());
+    const start = await readViewState(page);
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    // Away from the middle of the graph, so a view around that middle is not the saved one.
+    await page.getByRole("group", { name: "Knowledge graph" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(async () => Math.abs((await readViewState(page)).centerX - start.centerX)).toBeGreaterThan(10);
+    await expect.poll(async () => Math.abs((await readViewState(page)).centerY - start.centerY)).toBeGreaterThan(10);
+    const saved = await readViewState(page);
+    const search = page.getByRole("searchbox", { name: "Search files and changes" });
+    await search.fill("tx-1");
+    await expect(page.getByTestId("graph-search-status")).toHaveText("1 of 1 matches");
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect.poll(async () => (await readViewState(page)).width).toBeLessThan(saved.width * 0.7);
+    // Look elsewhere during the search, so an untouched view is not the saved one.
+    await page.getByRole("group", { name: "Knowledge graph" }).focus();
+    const searched = await readViewState(page);
+    for (let step = 0; step < 4; step++) await page.keyboard.press("ArrowLeft");
+    await expect.poll(async () => Math.abs((await readViewState(page)).centerX - searched.centerX)).toBeGreaterThan(40);
+    await expect.poll(async () => Math.abs((await readViewState(page)).centerX - saved.centerX)).toBeGreaterThan(20);
+    for (let step = 0; step < 2; step++) await page.keyboard.press("+");
+    await expect.poll(async () => (await readViewState(page)).scale).toBeGreaterThan(saved.scale * 1.1);
+    await search.fill("");
+    await expect.poll(async () => {
+      const restored = await readViewState(page);
+      return (
+        Math.abs(restored.centerX - saved.centerX) +
+        Math.abs(restored.centerY - saved.centerY) +
+        Math.abs(restored.scale - saved.scale)
+      );
+    }).toBeLessThan(0.1);
+  });
+
   test("exposes accessible names, a labelled group instead of role application, and a legend that matches the drawing", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const graph = sevenNodeGraph();

@@ -5,6 +5,7 @@ import {
   fitViewBox,
   panByScreenDelta,
   zoomAroundCentre,
+  keepPointInView,
   revealPointInView,
   revealPointReadably,
   GRAPH_READABLE_SCALE,
@@ -110,6 +111,31 @@ describe("Graph Utils", () => {
       const farAbove = { x: 110, y: -500 };
       const revealedTop = revealPointInView(view, 400, 300, farAbove, 40);
       expect((farAbove.y - revealedTop.y) * revealedTop.scale).toBeCloseTo(40, 9);
+    });
+
+    it("uses more than half of a low area on one side when both sides still fit", () => {
+      const centred = { x: 110, y: 95 }; // 150 of 300 pixels down
+      const revealed = revealPointInView(view, 400, 300, centred, { left: 20, right: 20, top: 114, bottom: 170 });
+      expect((centred.y - revealed.y) * revealed.scale).toBeCloseTo(130, 9);
+      // Too tall for the area: the point itself stays inside.
+      const tall = revealPointInView(view, 400, 300, centred, { left: 20, right: 20, top: 200, bottom: 200 });
+      expect((centred.y - tall.y) * tall.scale).toBeCloseTo(150, 9);
+    });
+
+    it("gives a point back only what a resize took from it", () => {
+      const room = { left: 60, right: 60, top: 20, bottom: 40 };
+      const at = (x: number) => ({ x: view.x + x / view.scale, y: view.y + 150 / view.scale });
+      const centred = (width: number) => preserveViewCentre(view, 400, 300, width, 300);
+      const resize = (x: number, width: number) =>
+        keepPointInView(view, 400, 300, centred(width), width, 300, at(x), room);
+      const screenX = (x: number, width: number) => (at(x).x - resize(x, width).x) * view.scale;
+      // Narrowing by 200 takes 100 on each side.
+      expect(screenX(100, 200)).toBeCloseTo(60, 9);
+      expect(screenX(5, 200)).toBeCloseTo(5, 9);
+      // Widening takes nothing, so the reader's centre stays.
+      expect(resize(5, 402)).toEqual(centred(402));
+      // Outside before, outside after.
+      expect(resize(-5, 200)).toEqual(centred(200));
     });
 
     it("zooms to a readable scale around the point only when labels are too small", () => {

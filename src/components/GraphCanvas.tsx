@@ -14,6 +14,7 @@ import {
   NODE_SHAPE_HALF,
 } from "@/lib/graph-layout";
 import {
+  type SideRoom,
   type ViewBox,
   GRAPH_MIN_SCALE,
   GRAPH_MAX_SCALE,
@@ -21,6 +22,7 @@ import {
   fitViewBox,
   panByScreenDelta,
   preserveViewCentre,
+  keepPointInView,
   revealPointInView,
   revealPointReadably,
   zoomAroundCentre,
@@ -50,6 +52,21 @@ function revealMarginForNode(node: PositionedGraphNode, scale: number, baseMargi
     size.y + size.fontSize + 2, // label baseline plus text height
   );
   return Math.max(baseMargin, worldExtent * scale);
+}
+
+/** The drawn size of a focused node around its centre in CSS pixels: ring and label, nothing more. */
+function focusedNodeRoom(node: PositionedGraphNode, scale: number, labelRoom: number): SideRoom {
+  const ring = NODE_SHAPE_HALF + 10;
+  const size = graphLabelSize(scale, labelRoom);
+  const labelHalfWidth = (shortenGraphLabel(node.label, size.maxChars).length * size.charWidth) / 2;
+  const side = Math.max(ring, labelHalfWidth) * scale;
+  return {
+    left: side,
+    right: side,
+    top: ring * scale,
+    // The label's baseline, plus the part of its letters and outline below that.
+    bottom: Math.max(ring, size.y + size.fontSize * 0.4) * scale,
+  };
 }
 
 /** A finger scrolls the page while the whole graph is in view, and moves the graph once the reader has zoomed in. */
@@ -82,7 +99,8 @@ export function GraphCanvas({
     moved: boolean;
   } | null>(null);
   const suppressClickRef = useRef(false);
-  const preSearchRef = useRef<{ view: ViewBox; adjusted: boolean } | null>(null);
+  const preSearchRef = useRef<{ view: ViewBox; adjusted: boolean; width: number; height: number } | null>(null);
+  const focusedNodeIdRef = useRef<string | null>(null);
   const wasSearchActiveRef = useRef(false);
 
   useEffect(() => {
@@ -105,6 +123,22 @@ export function GraphCanvas({
     }
   }, [layout]);
 
+  const revealNode = useCallback((node: PositionedGraphNode) => {
+    const current = dimensionsRef.current;
+    if (current.width <= 0 || current.height <= 0) return;
+    setViewBox((prev) => {
+      const next = revealPointInView(
+        prev,
+        current.width,
+        current.height,
+        { x: node.x, y: node.y },
+        revealMarginForNode(node, prev.scale, FOCUS_REVEAL_MARGIN, labelRoom),
+      );
+      if (next !== prev) hasUserAdjustedRef.current = true;
+      return next;
+    });
+  }, [labelRoom]);
+
   // Measure the drawing area with ResizeObserver. Before the reader pans or zooms,
   // a resize refits the graph; afterwards it keeps the same view and centre.
   useEffect(() => {
@@ -118,12 +152,26 @@ export function GraphCanvas({
       const height = Math.max(1, Math.round(rawHeight));
       const previous = dimensionsRef.current;
       if (previous.width === width && previous.height === height) return;
+      // Opening the details panel narrows the drawing area. Keep the focused node in it.
+      // This move is not the reader's own, so a view that was fitted goes on being fitted.
+      const focused = focusedNodeIdRef.current === null ? undefined : nodeById.get(focusedNodeIdRef.current);
+      const keepFocused = (before: ViewBox, after: ViewBox) =>
+        focused && previous.width > 0 && previous.height > 0
+          ? keepPointInView(before, previous.width, previous.height, after, width, height, focused,
+              focusedNodeRoom(focused, after.scale, labelRoom))
+          : after;
       dimensionsRef.current = { width, height };
       setDimensions({ width, height });
       if (!hasUserAdjustedRef.current && !wasSearchActiveRef.current) {
-        setViewBox(fitViewBox(layout.bounds, width, height, GRAPH_MIN_SCALE, GRAPH_MAX_SCALE));
+        const fitted = fitViewBox(layout.bounds, width, height, GRAPH_MIN_SCALE, GRAPH_MAX_SCALE);
+        // When the whole graph is in view, the focused node is too.
+        const showsAll =
+          layout.bounds.width * fitted.scale <= width + 1 && layout.bounds.height * fitted.scale <= height + 1;
+        setViewBox((prev) => (showsAll ? fitted : keepFocused(prev, fitted)));
       } else if (previous.width > 0 && previous.height > 0) {
-        setViewBox((prev) => preserveViewCentre(prev, previous.width, previous.height, width, height));
+        setViewBox((prev) =>
+          keepFocused(prev, preserveViewCentre(prev, previous.width, previous.height, width, height)),
+        );
       }
     };
 
@@ -135,7 +183,7 @@ export function GraphCanvas({
     });
     observer.observe(container);
     return () => observer.disconnect();
-  }, [layout.bounds]);
+  }, [layout.bounds, nodeById, labelRoom]);
 
   // Non-passive wheel handler so zooming the graph can stop the page scrolling.
   useEffect(() => {
@@ -205,6 +253,7 @@ export function GraphCanvas({
       preSearchRef.current = {
         view: viewBoxRef.current,
         adjusted: hasUserAdjustedRef.current,
+        ...dimensionsRef.current,
       };
     }
     if (!searchActive && wasActive) {
@@ -215,7 +264,7 @@ export function GraphCanvas({
         // An untouched view is always the fitted one, whatever its size was when saved.
         setViewBox(
           saved.adjusted
-            ? saved.view
+            ? preserveViewCentre(saved.view, saved.width, saved.height, current.width, current.height)
             : fitViewBox(layout.bounds, current.width, current.height, GRAPH_MIN_SCALE, GRAPH_MAX_SCALE),
         );
       }
@@ -313,22 +362,6 @@ export function GraphCanvas({
     const current = dimensionsRef.current;
     setViewBox(fitViewBox(layout.bounds, current.width, current.height, GRAPH_MIN_SCALE, GRAPH_MAX_SCALE));
   }, [layout.bounds]);
-
-  const revealNode = useCallback((node: PositionedGraphNode) => {
-    const current = dimensionsRef.current;
-    if (current.width <= 0 || current.height <= 0) return;
-    setViewBox((prev) => {
-      const next = revealPointInView(
-        prev,
-        current.width,
-        current.height,
-        { x: node.x, y: node.y },
-        revealMarginForNode(node, prev.scale, FOCUS_REVEAL_MARGIN, labelRoom),
-      );
-      if (next !== prev) hasUserAdjustedRef.current = true;
-      return next;
-    });
-  }, [labelRoom]);
 
   const handleNodeClick = (
     event: React.MouseEvent<SVGGElement>,
@@ -458,10 +491,12 @@ export function GraphCanvas({
                 aria-pressed={isSelected}
                 aria-current={isActiveMatch ? "true" : undefined}
                 onFocus={() => {
+                  focusedNodeIdRef.current = node.id;
                   setFocusedNodeId(node.id);
                   revealNode(node);
                 }}
                 onBlur={() => {
+                  if (focusedNodeIdRef.current === node.id) focusedNodeIdRef.current = null;
                   setFocusedNodeId((current) => (current === node.id ? null : current));
                 }}
                 onClick={(event) => handleNodeClick(event, node, isSelected)}
