@@ -1259,6 +1259,56 @@ test.describe("graph layout and controls", () => {
     await expect(offscreen).toBeFocused();
   });
 
+  test("a focused node at the edge stays in view when its details open", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, sevenNodeGraph());
+    const canvas = page.getByRole("group", { name: "Knowledge graph" });
+    const positions = await readNodePositions(page);
+    const leftmost = [...positions].sort((a, b) => a.x - b.x || a.y - b.y)[0];
+    const node = page.locator(`[data-node-id="${leftmost.id}"]`);
+    const leftGap = async (locator: Locator) =>
+      (await locator.boundingBox())!.x - (await canvas.boundingBox())!.x;
+    // Pan until the node is close to the left edge, still inside it.
+    await canvas.focus();
+    for (let step = 0; step < 60 && (await leftGap(node)) > 80; step++) {
+      const before = (await readViewState(page)).x;
+      await page.keyboard.press("ArrowRight");
+      await expect.poll(async () => (await readViewState(page)).x).toBeGreaterThan(before);
+    }
+    await node.focus();
+    const widthBefore = (await canvas.boundingBox())!.width;
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("complementary", { name: "Node Details" })).toBeVisible();
+    await expect.poll(async () => (await canvas.boundingBox())!.width).toBeLessThan(widthBefore - 100);
+    await expect(node).toBeFocused();
+    const ring = node.locator('[data-focus-ring="true"]');
+    await expect.poll(async () => leftGap(ring)).toBeGreaterThanOrEqual(-1);
+    const box = (await ring.boundingBox())!;
+    const area = (await canvas.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(area.x + area.width + 1);
+  });
+
+  test("clearing a search after a resize restores the reader's view around the same centre", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, sevenNodeGraph());
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    const fitted = await readViewState(page);
+    const search = page.getByRole("searchbox", { name: "Search files and changes" });
+    await search.fill("tx-1");
+    await expect(page.getByTestId("graph-search-status")).toHaveText("1 of 1 matches");
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect.poll(async () => (await readViewState(page)).width).toBeLessThan(fitted.width * 0.7);
+    await search.fill("");
+    await expect.poll(async () => {
+      const restored = await readViewState(page);
+      return (
+        Math.abs(restored.centerX - fitted.centerX) +
+        Math.abs(restored.centerY - fitted.centerY) +
+        Math.abs(restored.scale - fitted.scale)
+      );
+    }).toBeLessThan(0.1);
+  });
+
   test("exposes accessible names, a labelled group instead of role application, and a legend that matches the drawing", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const graph = sevenNodeGraph();
