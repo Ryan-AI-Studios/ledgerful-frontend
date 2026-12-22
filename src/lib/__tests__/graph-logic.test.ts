@@ -1,36 +1,19 @@
 import { describe, it, expect } from "vitest";
-import { normalizeGraphData, calculateZoom, clamp } from "../graph-utils";
-import { GraphData } from "../types";
+import {
+  calculateZoom,
+  clamp,
+  fitViewBox,
+  panByScreenDelta,
+  zoomAroundCentre,
+  revealPointInView,
+  revealPointReadably,
+  GRAPH_READABLE_SCALE,
+  preserveViewCentre,
+  GRAPH_MIN_SCALE,
+  GRAPH_MAX_SCALE,
+} from "../graph-utils";
 
 describe("Graph Utils", () => {
-  describe("normalizeGraphData", () => {
-    it("assigns coordinates to nodes missing them", () => {
-      const data: GraphData = {
-        nodes: [
-          { id: "1", type: "file", label: "A" },
-          { id: "2", type: "file", label: "B" },
-        ],
-        edges: [],
-      };
-
-      const normalized = normalizeGraphData(data);
-      expect(normalized.nodes[0].x).toBeDefined();
-      expect(normalized.nodes[0].y).toBeDefined();
-      expect(normalized.nodes[1].x).toBeGreaterThan(normalized.nodes[0].x!);
-    });
-
-    it("preserves existing coordinates", () => {
-      const data: GraphData = {
-        nodes: [{ id: "1", type: "file", label: "A", x: 50, y: 50 }],
-        edges: [],
-      };
-
-      const normalized = normalizeGraphData(data);
-      expect(normalized.nodes[0].x).toBe(50);
-      expect(normalized.nodes[0].y).toBe(50);
-    });
-  });
-
   describe("calculateZoom", () => {
     const initialViewBox = { x: 0, y: 0, scale: 1 };
 
@@ -64,6 +47,89 @@ describe("Graph Utils", () => {
       expect(clamp(5, 0, 10)).toBe(5);
       expect(clamp(-5, 0, 10)).toBe(0);
       expect(clamp(15, 0, 10)).toBe(10);
+    });
+  });
+
+  describe("fitViewBox", () => {
+    const bounds = { minX: -180, minY: -48, maxX: 660, maxY: 240, width: 840, height: 288 };
+
+    it("fits and centres the whole padded graph in the viewport", () => {
+      const view = fitViewBox(bounds, 400, 300);
+      expect(view.scale).toBeCloseTo(400 / 840, 6);
+      expect(view.scale).toBeGreaterThanOrEqual(GRAPH_MIN_SCALE);
+      expect(view.x + 400 / (2 * view.scale)).toBeCloseTo((bounds.minX + bounds.maxX) / 2, 6);
+      expect(view.y + 300 / (2 * view.scale)).toBeCloseTo((bounds.minY + bounds.maxY) / 2, 6);
+      // All four padded corners land inside the viewport.
+      expect((bounds.minX - view.x) * view.scale).toBeGreaterThanOrEqual(-1e-6);
+      expect((bounds.maxX - view.x) * view.scale).toBeLessThanOrEqual(400 + 1e-6);
+      expect((bounds.minY - view.y) * view.scale).toBeGreaterThanOrEqual(-1e-6);
+      expect((bounds.maxY - view.y) * view.scale).toBeLessThanOrEqual(300 + 1e-6);
+    });
+
+    it("never zooms a small graph past natural scale and clamps at the graph zoom floor", () => {
+      const single = { minX: -180, minY: -48, maxX: 180, maxY: 48, width: 360, height: 96 };
+      expect(fitViewBox(single, 2000, 1200).scale).toBe(1);
+      const huge = { minX: 0, minY: 0, maxX: 1e6, maxY: 1e6, width: 1e6, height: 1e6 };
+      expect(fitViewBox(huge, 300, 300).scale).toBe(GRAPH_MIN_SCALE);
+    });
+
+    it("returns a safe view for empty bounds or zero viewport", () => {
+      const empty = { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 0, height: 0 };
+      expect(fitViewBox(empty, 500, 400)).toEqual({ x: 0, y: 0, scale: 1 });
+      expect(fitViewBox(bounds, 0, 400)).toEqual({ x: 0, y: 0, scale: 1 });
+    });
+  });
+
+  describe("view navigation helpers", () => {
+    const view = { x: 10, y: 20, scale: 2 };
+
+    it("pans by screen pixels in world units", () => {
+      expect(panByScreenDelta(view, 100, -40)).toEqual({ x: -40, y: 40, scale: 2 });
+    });
+
+    it("zooms around the viewport centre and clamps at both limits", () => {
+      const zoomed = zoomAroundCentre(view, 2, 400, 300);
+      expect(zoomed.scale).toBe(4);
+      // World point at the centre stays fixed.
+      expect(zoomed.x + 400 / (2 * zoomed.scale)).toBeCloseTo(view.x + 400 / (2 * view.scale), 9);
+      expect(zoomed.y + 300 / (2 * zoomed.scale)).toBeCloseTo(view.y + 300 / (2 * view.scale), 9);
+      expect(zoomAroundCentre(view, 1000, 400, 300).scale).toBe(GRAPH_MAX_SCALE);
+      expect(zoomAroundCentre(view, 0.0001, 400, 300).scale).toBe(GRAPH_MIN_SCALE);
+    });
+
+    it("reveals an off-screen point with a margin while leaving a visible point alone", () => {
+      const visiblePoint = { x: 110, y: 95 }; // centre of the 400x300 view at scale 2
+      expect(revealPointInView(view, 400, 300, visiblePoint, 40)).toBe(view);
+
+      const farRight = { x: 1000, y: 20 };
+      const revealed = revealPointInView(view, 400, 300, farRight, 40);
+      const screenX = (farRight.x - revealed.x) * revealed.scale;
+      expect(screenX).toBeCloseTo(400 - 40, 9);
+      expect(revealed.scale).toBe(view.scale);
+
+      const farAbove = { x: 110, y: -500 };
+      const revealedTop = revealPointInView(view, 400, 300, farAbove, 40);
+      expect((farAbove.y - revealedTop.y) * revealedTop.scale).toBeCloseTo(40, 9);
+    });
+
+    it("zooms to a readable scale around the point only when labels are too small", () => {
+      const point = { x: 1000, y: 20 };
+      const small = { x: 0, y: 0, scale: 0.3 };
+      const readable = revealPointReadably(small, 400, 300, point, 40);
+      expect(readable.scale).toBe(GRAPH_READABLE_SCALE);
+      expect((point.x - readable.x) * readable.scale).toBeCloseTo(200, 9);
+      expect((point.y - readable.y) * readable.scale).toBeCloseTo(150, 9);
+      expect(revealPointReadably(view, 400, 300, point, 40)).toEqual(
+        revealPointInView(view, 400, 300, point, 40),
+      );
+      expect(revealPointReadably(small, 0, 0, point, 40)).toBe(small);
+    });
+
+    it("keeps the same world centre when a resized viewport was already moved by the reader", () => {
+      const resized = preserveViewCentre(view, 400, 300, 800, 200);
+      expect(resized.scale).toBe(view.scale);
+      expect(resized.x + 800 / (2 * resized.scale)).toBeCloseTo(view.x + 400 / (2 * view.scale), 9);
+      expect(resized.y + 200 / (2 * resized.scale)).toBeCloseTo(view.y + 300 / (2 * view.scale), 9);
     });
   });
 });

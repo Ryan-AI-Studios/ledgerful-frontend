@@ -3,6 +3,7 @@
   "next": true,
   "entry": [
     "scripts/*.{js,mjs}",
+    "playwright.graph.config.ts",
     "supabase/functions/**/index.ts",
     "supabase/functions/**/handler_test.ts"
   ],
