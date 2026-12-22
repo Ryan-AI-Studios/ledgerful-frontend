@@ -1351,6 +1351,33 @@ test.describe("graph layout and controls", () => {
     expect(Math.abs(resized.centerX - fitted.centerX) + Math.abs(resized.centerY - fitted.centerY)).toBeLessThan(1);
   });
 
+  test("a resize keeps every node in view when the reader zoomed out and a node has focus", async ({ page }) => {
+    await page.setViewportSize({ width: 1500, height: 1200 });
+    const nodes = Array.from({ length: 23 }, (_, index) =>
+      wireNode(
+        `file:n${String(index).padStart(3, "0")}`,
+        index === 0 ? "customerAccountReconciliationService.ts" : `n${index}`,
+        "file",
+        1,
+      ),
+    );
+    await openGraph(page, { nodes, edges: [], truncated: false });
+    const fitted = await readViewState(page);
+    await page.getByRole("group", { name: "Knowledge graph" }).focus();
+    for (let step = 0; step < 3; step++) await page.keyboard.press("-");
+    await expect.poll(async () => (await readViewState(page)).scale).toBeLessThan(fitted.scale * 0.8);
+    const first = page.locator('[data-node-id="file:n000"]');
+    await first.focus();
+    const zoomed = await readViewState(page);
+    // The padded graph is 588 units high; leave just enough room for it at this zoom.
+    const drawn = zoomed.height * zoomed.scale;
+    await page.setViewportSize({ width: 1500, height: Math.round(1200 - (drawn - 588 * zoomed.scale)) });
+    await expect.poll(async () => (await readViewState(page)).height).toBeLessThan(zoomed.height * 0.9);
+    await expect(first).toBeFocused();
+    expect((await readViewState(page)).scale).toBeCloseTo(zoomed.scale, 2);
+    await expectGraphInsideCanvas(page);
+  });
+
   test("clearing a search after a resize restores the reader's view around the same centre", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openGraph(page, sevenNodeGraph());
@@ -1374,6 +1401,8 @@ test.describe("graph layout and controls", () => {
     for (let step = 0; step < 4; step++) await page.keyboard.press("ArrowLeft");
     await expect.poll(async () => Math.abs((await readViewState(page)).centerX - searched.centerX)).toBeGreaterThan(40);
     await expect.poll(async () => Math.abs((await readViewState(page)).centerX - saved.centerX)).toBeGreaterThan(20);
+    for (let step = 0; step < 2; step++) await page.keyboard.press("+");
+    await expect.poll(async () => (await readViewState(page)).scale).toBeGreaterThan(saved.scale * 1.1);
     await search.fill("");
     await expect.poll(async () => {
       const restored = await readViewState(page);

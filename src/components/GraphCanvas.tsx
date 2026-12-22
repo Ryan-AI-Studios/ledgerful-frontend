@@ -52,6 +52,18 @@ function revealMarginForNode(node: PositionedGraphNode, scale: number, baseMargi
   return Math.max(baseMargin, worldExtent * scale);
 }
 
+/** The drawn size of a focused node around its centre in CSS pixels: ring and label, nothing more. */
+function focusedNodeRoom(node: PositionedGraphNode, scale: number, labelRoom: number): { x: number; top: number; bottom: number } {
+  const ring = NODE_SHAPE_HALF + 10;
+  const size = graphLabelSize(scale, labelRoom);
+  const labelHalfWidth = (shortenGraphLabel(node.label, size.maxChars).length * size.charWidth) / 2;
+  return {
+    x: Math.max(ring, labelHalfWidth) * scale,
+    top: ring * scale,
+    bottom: Math.max(ring, size.y + 2) * scale,
+  };
+}
+
 /** A finger scrolls the page while the whole graph is in view, and moves the graph once the reader has zoomed in. */
 function isZoomedIn(bounds: GraphLayout["bounds"], scale: number, width: number, height: number): boolean {
   return scale > fitViewBox(bounds, width, height).scale * 1.01;
@@ -115,7 +127,10 @@ export function GraphCanvas({
         current.width,
         current.height,
         { x: node.x, y: node.y },
-        revealMarginForNode(node, prev.scale, FOCUS_REVEAL_MARGIN, labelRoom),
+        // After a resize a node that is still fully drawn stays where it is, so no other node moves out.
+        afterResize
+          ? focusedNodeRoom(node, prev.scale, labelRoom)
+          : revealMarginForNode(node, prev.scale, FOCUS_REVEAL_MARGIN, labelRoom),
       );
       // A move that only answers a resize is not the reader's own, so fitting goes on.
       if (next !== prev && !afterResize) hasUserAdjustedRef.current = true;

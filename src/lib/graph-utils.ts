@@ -95,19 +95,22 @@ export function zoomAroundCentre(
 
 /**
  * Shift the viewport just enough to bring `point` inside the visible area with
- * `margin` CSS pixels on every side. An already visible point leaves the view untouched.
+ * `margin` CSS pixels on every side, or `x` to the left and right, `top` above and
+ * `bottom` below. An already visible point leaves the view untouched.
  */
 export function revealPointInView(
   viewBox: ViewBox,
   width: number,
   height: number,
   point: GraphPoint,
-  margin: number = 48,
+  margin: number | { x: number; top: number; bottom: number } = 48,
 ): ViewBox {
   if (width <= 0 || height <= 0) return viewBox;
   const scale = viewBox.scale || 1;
-  const horizontalMargin = Math.min(margin, width / 2);
-  const verticalMargin = Math.min(margin, height / 2);
+  const room = typeof margin === "number" ? { x: margin, top: margin, bottom: margin } : margin;
+  const horizontalMargin = Math.min(room.x, width / 2);
+  const topMargin = Math.min(room.top, height / 2);
+  const bottomMargin = Math.min(room.bottom, height / 2);
   const screenX = (point.x - viewBox.x) * scale;
   const screenY = (point.y - viewBox.y) * scale;
   let nextX = viewBox.x;
@@ -117,10 +120,10 @@ export function revealPointInView(
   } else if (screenX > width - horizontalMargin) {
     nextX = point.x - (width - horizontalMargin) / scale;
   }
-  if (screenY < verticalMargin) {
-    nextY = point.y - verticalMargin / scale;
-  } else if (screenY > height - verticalMargin) {
-    nextY = point.y - (height - verticalMargin) / scale;
+  if (screenY < topMargin) {
+    nextY = point.y - topMargin / scale;
+  } else if (screenY > height - bottomMargin) {
+    nextY = point.y - (height - bottomMargin) / scale;
   }
   if (nextX === viewBox.x && nextY === viewBox.y) return viewBox;
   return { x: nextX, y: nextY, scale: viewBox.scale };
