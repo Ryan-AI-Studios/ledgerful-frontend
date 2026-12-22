@@ -1299,19 +1299,25 @@ test.describe("graph layout and controls", () => {
   });
 
   test("selecting a node with the keyboard does not stop the graph from fitting later sizes", async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await openGraph(page, twoHundredGraph());
+    // Short names and a tall window: focus alone does not move the view, and the
+    // width limits the fit, so opening the details changes it.
+    await page.setViewportSize({ width: 1300, height: 1200 });
+    const nodes = Array.from({ length: 120 }, (_, index) =>
+      wireNode(`file:n${String(index).padStart(3, "0")}`, `n${index}`, "file", 1),
+    );
+    await openGraph(page, { nodes, edges: [], truncated: false });
     const canvas = page.getByRole("group", { name: "Knowledge graph" });
     const fitted = await readViewState(page);
     const positions = await readNodePositions(page);
     const leftmost = [...positions].sort((a, b) => a.x - b.x || a.y - b.y)[0];
     await page.locator(`[data-node-id="${leftmost.id}"]`).focus();
+    expect(await readViewState(page)).toEqual(fitted);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("complementary", { name: "Node Details" })).toBeVisible();
     await expect.poll(async () => (await readViewState(page)).scale).toBeLessThan(fitted.scale * 0.95);
     const withDetails = await readViewState(page);
     await canvas.focus();
-    await page.setViewportSize({ width: 1100, height: 700 });
+    await page.setViewportSize({ width: 1100, height: 1200 });
     await expect.poll(async () => (await readViewState(page)).scale).toBeLessThan(withDetails.scale * 0.95);
     await expect
       .poll(async () => {
