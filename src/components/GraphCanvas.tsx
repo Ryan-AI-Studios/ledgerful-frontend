@@ -64,6 +64,13 @@ function focusedNodeRoom(node: PositionedGraphNode, scale: number, labelRoom: nu
   };
 }
 
+/** Whether the centre of a node lies inside the drawing area. */
+function isInView(node: PositionedGraphNode, view: ViewBox, size: { width: number; height: number }): boolean {
+  const x = (node.x - view.x) * view.scale;
+  const y = (node.y - view.y) * view.scale;
+  return x >= 0 && x <= size.width && y >= 0 && y <= size.height;
+}
+
 /** A finger scrolls the page while the whole graph is in view, and moves the graph once the reader has zoomed in. */
 function isZoomedIn(bounds: GraphLayout["bounds"], scale: number, width: number, height: number): boolean {
   return scale > fitViewBox(bounds, width, height).scale * 1.01;
@@ -151,6 +158,8 @@ export function GraphCanvas({
       const height = Math.max(1, Math.round(rawHeight));
       const previous = dimensionsRef.current;
       if (previous.width === width && previous.height === height) return;
+      const focused = focusedNodeIdRef.current === null ? undefined : nodeById.get(focusedNodeIdRef.current);
+      const wasInView = focused !== undefined && isInView(focused, viewBoxRef.current, previous);
       dimensionsRef.current = { width, height };
       setDimensions({ width, height });
       if (!hasUserAdjustedRef.current && !wasSearchActiveRef.current) {
@@ -162,8 +171,8 @@ export function GraphCanvas({
         setViewBox((prev) => preserveViewCentre(prev, previous.width, previous.height, width, height));
       }
       // Opening the details panel narrows the drawing area. Keep the focused node in it.
-      const focused = focusedNodeIdRef.current === null ? undefined : nodeById.get(focusedNodeIdRef.current);
-      if (focused) revealNode(focused, true);
+      // A node the reader had already moved out of view stays where they left it.
+      if (focused && wasInView) revealNode(focused, true);
     };
 
     applySize(container.clientWidth, container.clientHeight);

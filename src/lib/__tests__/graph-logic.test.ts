@@ -112,6 +112,15 @@ describe("Graph Utils", () => {
       expect((farAbove.y - revealedTop.y) * revealedTop.scale).toBeCloseTo(40, 9);
     });
 
+    it("uses more than half of a low area on one side when both sides still fit", () => {
+      const centred = { x: 110, y: 95 }; // 150 of 300 pixels down
+      const revealed = revealPointInView(view, 400, 300, centred, { x: 20, top: 114, bottom: 170 });
+      expect((centred.y - revealed.y) * revealed.scale).toBeCloseTo(130, 9);
+      // Too tall for the area: the point itself stays inside.
+      const tall = revealPointInView(view, 400, 300, centred, { x: 20, top: 200, bottom: 200 });
+      expect((centred.y - tall.y) * tall.scale).toBeCloseTo(150, 9);
+    });
+
     it("zooms to a readable scale around the point only when labels are too small", () => {
       const point = { x: 1000, y: 20 };
       const small = { x: 0, y: 0, scale: 0.3 };

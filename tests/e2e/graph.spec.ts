@@ -1378,6 +1378,33 @@ test.describe("graph layout and controls", () => {
     await expectGraphInsideCanvas(page);
   });
 
+  test("a resize does not bring back a focused node the reader zoomed away from", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, {
+      nodes: ["a.ts", "b.ts", "c.ts"].map((name) => wireNode(`file:${name}`, name, "file", 1)),
+      edges: [],
+      truncated: false,
+    });
+    const canvas = page.getByRole("group", { name: "Knowledge graph" });
+    const target = nodeShapeLocator(page, "file:c.ts");
+    await page.locator('[data-node-id="file:a.ts"]').focus();
+    const box = (await target.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const area = (await canvas.boundingBox())!;
+    const focusedShape = nodeShapeLocator(page, "file:a.ts");
+    for (let step = 0; step < 30 && (await focusedShape.boundingBox())!.x > area.x - 100; step++) {
+      const before = (await readViewState(page)).scale;
+      await page.mouse.wheel(0, -120);
+      await expect.poll(async () => (await readViewState(page)).scale).toBeGreaterThan(before);
+    }
+    expect((await focusedShape.boundingBox())!.x).toBeLessThan(area.x - 90);
+    await expect(page.locator('[data-node-id="file:a.ts"]')).toBeFocused();
+    const zoomed = await readViewState(page);
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await expect.poll(async () => (await readViewState(page)).width).toBeLessThan(zoomed.width - 5);
+    expect(Math.abs((await readViewState(page)).centerX - zoomed.centerX)).toBeLessThan(1);
+  });
+
   test("clearing a search after a resize restores the reader's view around the same centre", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openGraph(page, sevenNodeGraph());

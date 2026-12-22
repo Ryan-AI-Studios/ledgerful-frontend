@@ -109,8 +109,10 @@ export function revealPointInView(
   const scale = viewBox.scale || 1;
   const room = typeof margin === "number" ? { x: margin, top: margin, bottom: margin } : margin;
   const horizontalMargin = Math.min(room.x, width / 2);
-  const topMargin = Math.min(room.top, height / 2);
-  const bottomMargin = Math.min(room.bottom, height / 2);
+  // Each side keeps its own room while both fit; otherwise the point stays inside.
+  const fits = room.top + room.bottom <= height;
+  const topMargin = fits ? room.top : Math.min(room.top, height / 2);
+  const bottomMargin = fits ? room.bottom : Math.min(room.bottom, height / 2);
   const screenX = (point.x - viewBox.x) * scale;
   const screenY = (point.y - viewBox.y) * scale;
   let nextX = viewBox.x;
