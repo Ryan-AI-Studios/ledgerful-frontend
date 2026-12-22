@@ -125,8 +125,12 @@ export interface TrendPoint {
 
 export interface GraphNode {
   id: string;
-  type: "file" | "change" | "ai";
+  type: "file" | "symbol" | "change" | "ai" | "other";
   label: string;
+  /** The Engine's own name for a kind that has no shape of its own. */
+  kind?: string;
+  /** Extra words for the details panel, such as the reason for a change. */
+  note?: string;
   riskLevel?: RiskLevel;
   x?: number;
   y?: number;
@@ -137,6 +141,8 @@ export interface GraphEdge {
   source: string;
   target: string;
   type: "depends" | "changed" | "ai-edited";
+  /** The Engine's own name for the link, such as `calls`. */
+  relation?: string;
 }
 
 export interface GraphData {

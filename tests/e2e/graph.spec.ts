@@ -7,16 +7,17 @@ const AUTH_TOKEN = "synthetic-graph-browser-token";
 interface WireNode {
   id: string;
   label: string;
-  category: "file" | "change" | "ai";
+  category: "file" | "change" | "ai" | "symbol" | "ledger_transaction" | "endpoint";
   risk_score: number;
   file_path: string;
   complexity: number;
+  metadata?: Record<string, unknown>;
 }
 
 interface WireEdge {
   source: string;
   target: string;
-  relation: "depends" | "changed" | "ai-edited";
+  relation: "depends" | "changed" | "ai-edited" | "calls" | "affects";
   provenance_id?: string | null;
   confidence?: number | null;
 }
@@ -821,6 +822,39 @@ test.describe("graph layout and controls", () => {
     await expectGraphInsideCanvas(page);
   });
 
+  test("shows the kinds and links a real Engine answer holds and follows a link", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const change = wireNode("urn:tx:1", "2d3ad037-3754-4570-ad91-f2b2c42253c2", "ledger_transaction", 0);
+    change.metadata = { summary: "Edit src/target.rs", reason: "The old answer was wrong" };
+    await openGraph(page, {
+      nodes: [
+        wireNode("urn:file:target", "src/target.rs", "file", 0),
+        wireNode("urn:symbol:first", "first", "symbol", 0),
+        wireNode("urn:symbol:target", "target", "symbol", 0),
+        wireNode("urn:endpoint:a", "GET /a", "endpoint", 0),
+        change,
+      ],
+      edges: [
+        wireEdge("urn:tx:1", "urn:file:target", "affects", "p1"),
+        wireEdge("urn:symbol:first", "urn:symbol:target", "calls", "p2"),
+      ],
+      truncated: false,
+    });
+    const legend = page.getByRole("group", { name: "Graph legend" });
+    await expect(legend).toContainText("Code symbol: hexagon");
+    await expect(legend).toContainText("Other item: triangle");
+    await expect(legend).not.toContainText("diamond");
+    await page.getByRole("button", { name: "Edit src/target.rs", exact: true }).click();
+    const panel = page.getByRole("complementary", { name: "Node Details" });
+    await expect(panel).toContainText("Recorded change");
+    await expect(panel).toContainText("The old answer was wrong");
+    await expect(panel).toContainText("Not rated");
+    await panel.getByRole("button", { name: "affects src/target.rs", exact: true }).click();
+    await expect(page.locator('[data-node-id="urn:file:target"]')).toBeFocused();
+    await expect(panel.getByRole("heading", { name: "src/target.rs" })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Edit src/target.rs affects this", exact: true })).toBeVisible();
+  });
+
   test("the down arrow moves from the search box to the match and Escape returns", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openGraph(page, sevenNodeGraph());
@@ -1135,8 +1169,10 @@ test.describe("graph layout and controls", () => {
     await expect(legend).toContainText("File: circle");
     await expect(legend).toContainText("Change: rounded square");
     await expect(legend).toContainText("AI attribution: diamond");
-    await expect(legend).toContainText("Solid line: depends on");
-    await expect(legend).toContainText("Dashed line: changed or AI edited");
+    await expect(legend).toContainText("Solid line: code link, such as a call");
+    await expect(legend).toContainText("Dashed line: affected by a change");
+    await expect(legend).not.toContainText("hexagon");
+    await expect(legend).not.toContainText("triangle");
     await nodeShapeLocator(page, "ai:attribution-1").click();
     await expect(panel.getByRole("button", { name: "Close details", exact: true })).toBeVisible();
     await panel.getByRole("button", { name: "Close details", exact: true }).click();

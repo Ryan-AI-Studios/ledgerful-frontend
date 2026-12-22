@@ -63,6 +63,43 @@ describe("fetchGraph edge identity", () => {
     ]);
   });
 
+  it("shows the Engine's real kinds in words people know", async () => {
+    setAuthToken("fixture-graph-token");
+    const row = { risk_score: 0, file_path: "", complexity: 0 };
+    mockFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          nodes: [
+            { ...row, id: "f", label: "src/a.rs", category: "file", risk_score: 4.5, file_path: "src/a.rs" },
+            { ...row, id: "s", label: "first", category: "symbol", file_path: "src/a.rs" },
+            { ...row, id: "t", label: "2d3ad037", category: "ledger_transaction", metadata: { summary: "Edit a", reason: "It was\n wrong" } },
+            { ...row, id: "u", label: "6c1771b2", category: "ledger_transaction", metadata: { summary: "  ", reason: 7 } },
+            { ...row, id: "e", label: "GET /a", category: "api_endpoint" },
+          ],
+          edges: [
+            { source: "t", target: "f", relation: "affects", provenance_id: "p" },
+            { source: "s", target: "e", relation: "calls", provenance_id: "q" },
+          ],
+          truncated: false,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const { data, source } = await fetchGraph();
+    expect(source).toBe("live");
+    expect(data.nodes).toEqual([
+      { id: "f", type: "file", label: "src/a.rs", riskLevel: "MEDIUM" },
+      { id: "s", type: "symbol", label: "first", note: "src/a.rs" },
+      { id: "t", type: "change", label: "Edit a", note: "It was wrong" },
+      { id: "u", type: "change", label: "6c1771b2" },
+      { id: "e", type: "other", label: "GET /a", kind: "Api endpoint" },
+    ]);
+    expect(data.edges.map(({ type, relation }) => [type, relation])).toEqual([
+      ["changed", "affects"],
+      ["depends", "calls"],
+    ]);
+  });
+
   it("avoids collisions between generated ids and real provenance ids", async () => {
     const data = await load([
       { source: "a", target: "b", relation: "depends", provenance_id: "e1" },

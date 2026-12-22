@@ -6,7 +6,10 @@ import { GraphData, GraphNode, fetchGraph } from "@/lib/graph-data";
 import { DataSource } from "@/lib/fallback";
 import { GraphCanvas } from "@/components/GraphCanvas";
 import { GraphDetailPanel } from "@/components/GraphDetailPanel";
+import { GraphLegend } from "@/components/GraphLegend";
 import { DataSourceBadge } from "@/components/DataSourceBadge";
+import { GRAPH_NODE_LIMIT } from "@/lib/api/graph";
+import { graphNodeLinks } from "@/lib/graph-links";
 import { layoutGraph, readingOrderNodes } from "@/lib/graph-layout";
 import { searchGraphNodes, searchMessage, stepSearchIndex } from "@/lib/graph-search";
 import { Search, Info, AlertCircle, RefreshCw } from "lucide-react";
@@ -73,6 +76,16 @@ export default function GraphPage() {
     setSelectedNode(null);
   }, [selectedNode]);
 
+  const followLink = useCallback(
+    (nodeId: string) => {
+      const next = layout?.nodes.find((node) => node.id === nodeId);
+      if (!next) return;
+      setSelectedNode(next);
+      focusGraphNode(nodeId);
+    },
+    [layout],
+  );
+
   useEffect(() => {
     if (!selectedNode) return;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -128,6 +141,7 @@ export default function GraphPage() {
             <DataSourceBadge source={state.source} />
             <span className="text-sm text-[var(--color-text-muted)]">
               {state.data.nodes.length} nodes · {state.data.edges.length} edges
+              {state.data.nodes.length >= GRAPH_NODE_LIMIT && ` · at most ${GRAPH_NODE_LIMIT} nodes are shown`}
             </span>
           </>
         )}
@@ -209,76 +223,16 @@ export default function GraphPage() {
             ) : null}
           </div>
           {state.status === "ready" && selectedNode && (
-            <GraphDetailPanel node={selectedNode} onClose={closeDetails} />
+            <GraphDetailPanel
+              node={selectedNode}
+              links={graphNodeLinks(state.data, selectedNode.id)}
+              onFollow={followLink}
+              onClose={closeDetails}
+            />
           )}
         </div>
 
-        <div
-          role="group"
-          aria-label="Graph legend"
-          className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-[var(--color-text-muted)]"
-        >
-          <div className="flex items-center gap-1.5">
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-              <circle
-                cx="8"
-                cy="8"
-                r="5"
-                fill="var(--color-surface-raised, #374151)"
-                stroke="var(--color-text-muted, #9ca3af)"
-                strokeWidth="1.5"
-              />
-            </svg>
-            <span>File: circle</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-              <rect
-                x="2.5"
-                y="2.5"
-                width="11"
-                height="11"
-                rx="2"
-                fill="var(--color-surface-raised, #374151)"
-                stroke="var(--color-text-muted, #9ca3af)"
-                strokeWidth="1.5"
-              />
-            </svg>
-            <span>Change: rounded square</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-              <polygon
-                points="8,1 15,8 8,15 1,8"
-                fill="var(--color-accent)"
-                stroke="var(--color-text-muted, #9ca3af)"
-                strokeWidth="1.5"
-              />
-            </svg>
-            <span>AI attribution: diamond</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <svg width="28" height="10" viewBox="0 0 28 10" aria-hidden="true">
-              <line x1="0" y1="5" x2="28" y2="5" stroke="var(--color-text-muted)" strokeWidth="1.5" />
-            </svg>
-            <span>Solid line: depends on</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <svg width="28" height="10" viewBox="0 0 28 10" aria-hidden="true">
-              <line
-                x1="0"
-                y1="5"
-                x2="28"
-                y2="5"
-                stroke="var(--color-text-muted)"
-                strokeWidth="1.5"
-                strokeDasharray="4 2"
-              />
-            </svg>
-            <span>Dashed line: changed or AI edited</span>
-          </div>
-          <span>Border color: risk level, named in the node details</span>
-        </div>
+        {state.status === "ready" && <GraphLegend data={state.data} />}
 
         <div className="text-xs text-[var(--color-text-muted)]">
           Use the mouse wheel or + and - keys to zoom, drag to pan, or press Tab to move between nodes. Arrow keys pan when the canvas has focus. Select a node to see details. On a touch screen, zoom in first, then drag to pan. When searching, press Enter for the next match, the down arrow to go to it, and Escape to return.

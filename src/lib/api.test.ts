@@ -94,7 +94,7 @@ describe("apiRequest", () => {
       { id: "target", label: "Target" },
     ]);
     expect(result.data.edges).toEqual([
-      { id: "fixture-edge", source: "caller", target: "target", type: "depends" },
+      { id: "fixture-edge", source: "caller", target: "target", type: "depends", relation: "depends" },
     ]);
   });
 

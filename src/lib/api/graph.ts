@@ -1,11 +1,16 @@
 import { apiGet } from "../api";
 import { GraphData, GraphNode, GraphEdge, RiskLevel } from "@/lib/types";
+import { wordsFromName } from "@/lib/graph-links";
 import type { ExtractResponse } from "./contract-types";
+
+/** The most nodes one graph request asks for. */
+export const GRAPH_NODE_LIMIT = 200;
 
 type GraphWire = ExtractResponse<"/api/knowledge-graph", "get">;
 
-function riskFromScore(score?: number): RiskLevel {
-  if (score === undefined) return "LOW";
+// The Engine sends 0 both for "no risk" and for "never rated", so 0 is not a rating.
+function riskFromScore(score?: number): RiskLevel | undefined {
+  if (score === undefined || !(score > 0)) return undefined;
   if (score >= 7.0) return "HIGH";
   if (score >= 4.0) return "MEDIUM";
   if (score >= 1.0) return "LOW";
@@ -13,27 +18,66 @@ function riskFromScore(score?: number): RiskLevel {
 }
 
 function normalizeNodeType(category: string): GraphNode["type"] {
-  if (category === "file" || category === "change" || category === "ai") return category;
-  return "file";
+  switch (category) {
+    case "file":
+    case "symbol":
+    case "change":
+    case "ai":
+      return category;
+    case "ledger_transaction":
+    case "transaction":
+      return "change";
+    default:
+      return "other";
+  }
 }
 
 function normalizeEdgeType(relation: string): GraphEdge["type"] {
-  if (relation === "depends" || relation === "changed" || relation === "ai-edited") return relation;
-  return "changed";
+  switch (relation) {
+    case "ai-edited":
+      return "ai-edited";
+    case "affects":
+    case "modified":
+    case "changed":
+      return "changed";
+    default:
+      return "depends";
+  }
+}
+
+function metadataText(metadata: unknown, key: string): string | undefined {
+  if (!metadata || typeof metadata !== "object") return undefined;
+  const value = (metadata as Record<string, unknown>)[key];
+  if (typeof value !== "string") return undefined;
+  return value.replace(/\s+/g, " ").trim() || undefined;
+}
+
+function toGraphNode(node: GraphWire["nodes"][number]): GraphNode {
+  const type = normalizeNodeType(node.category);
+  const result: GraphNode = { id: node.id, type, label: node.label };
+  const riskLevel = riskFromScore(node.risk_score);
+  if (riskLevel) result.riskLevel = riskLevel;
+  if (type === "change") {
+    // The Engine labels a change with its ID. People know it by its summary.
+    result.label = metadataText(node.metadata, "summary") ?? node.label;
+    const reason = metadataText(node.metadata, "reason");
+    if (reason && reason !== result.label) result.note = reason;
+  } else if (type === "symbol" && node.file_path) {
+    result.note = node.file_path;
+  } else if (type === "other") {
+    const words = wordsFromName(node.category);
+    if (words) result.kind = words.charAt(0).toUpperCase() + words.slice(1);
+  }
+  return result;
 }
 
 export async function fetchGraph(): Promise<GraphData> {
-  const data = await apiGet<GraphWire>("/knowledge-graph", { limit: "200" });
+  const data = await apiGet<GraphWire>("/knowledge-graph", { limit: String(GRAPH_NODE_LIMIT) });
   if (!data || typeof data !== "object" || !Array.isArray(data.nodes)) {
     throw new Error("Invalid graph response: expected nodes array");
   }
 
-  const nodes: GraphNode[] = data.nodes.map((node) => ({
-    id: node.id,
-    type: normalizeNodeType(node.category),
-    label: node.label,
-    riskLevel: riskFromScore(node.risk_score),
-  }));
+  const nodes: GraphNode[] = data.nodes.map(toGraphNode);
 
   // The daemon can repeat a provenance_id. Keep every edge and make each React
   // key unique while preserving the daemon's response order.
@@ -52,6 +96,7 @@ export async function fetchGraph(): Promise<GraphData> {
       source: edge.source,
       target: edge.target,
       type: normalizeEdgeType(edge.relation),
+      relation: edge.relation,
     };
   });
 

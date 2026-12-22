@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import type { GraphNode } from "@/lib/types";
+import { GraphNodeShape } from "./GraphNodeShape";
 import {
   type GraphLayout,
   type PositionedGraphNode,
@@ -354,11 +355,6 @@ export function GraphCanvas({
     }
   };
 
-  const getNodeColor = (node: GraphNode) => {
-    if (node.type === "ai") return "var(--color-accent)";
-    return "var(--color-surface-raised, #374151)";
-  };
-
   if (isEmpty) {
     return (
       <div
@@ -435,7 +431,6 @@ export function GraphCanvas({
             const isActiveMatch = activeMatchId === node.id;
             const isFocused = focusedNodeId === node.id;
             const strokeColor = isSelected ? "var(--color-primary)" : getRiskColor(node.riskLevel);
-            const fillColor = getNodeColor(node);
             const visibleLabel = shortenGraphLabel(node.label);
 
             return (
@@ -483,35 +478,7 @@ export function GraphCanvas({
                     className="pointer-events-none"
                   />
                 )}
-                {node.type === "change" ? (
-                  <rect
-                    data-node-shape="true"
-                    x="-12"
-                    y="-12"
-                    width="24"
-                    height="24"
-                    rx="4"
-                    fill={fillColor}
-                    stroke={strokeColor}
-                    strokeWidth={isSelected ? 3 : 2}
-                  />
-                ) : node.type === "ai" ? (
-                  <polygon
-                    data-node-shape="true"
-                    points="0,-14 14,0 0,14 -14,0"
-                    fill={fillColor}
-                    stroke={strokeColor}
-                    strokeWidth={isSelected ? 3 : 2}
-                  />
-                ) : (
-                  <circle
-                    data-node-shape="true"
-                    r="12"
-                    fill={fillColor}
-                    stroke={strokeColor}
-                    strokeWidth={isSelected ? 3 : 2}
-                  />
-                )}
+                <GraphNodeShape type={node.type} stroke={strokeColor} strokeWidth={isSelected ? 3 : 2} />
                 <text
                   y="24"
                   textAnchor="middle"
