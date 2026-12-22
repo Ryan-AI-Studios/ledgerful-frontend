@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { PageLayout } from "@/components/PageLayout";
 import { GraphData, GraphNode, fetchGraph } from "@/lib/graph-data";
 import { DataSource } from "@/lib/fallback";
@@ -27,6 +27,7 @@ export default function GraphPage() {
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(() => {
     setTimeout(() => setState({ status: "loading" }), 0);
@@ -84,12 +85,30 @@ export default function GraphPage() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [selectedNode, closeDetails]);
 
+  // Escape on a node returns to the search box while a search is open.
+  useEffect(() => {
+    if (!searchActive || selectedNode) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (!document.activeElement?.closest("[data-node-id]")) return;
+      event.preventDefault();
+      searchRef.current?.focus();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [searchActive, selectedNode]);
+
   const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     setSearchQuery(event.target.value);
     setActiveMatchIndex(0);
   };
 
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "ArrowDown" && activeMatch) {
+      event.preventDefault();
+      focusGraphNode(activeMatch.id);
+      return;
+    }
     if (event.key !== "Enter") return;
     event.preventDefault();
     if (matches.length === 0) return;
@@ -99,6 +118,11 @@ export default function GraphPage() {
   return (
     <PageLayout title="Knowledge Graph">
       <div className="flex flex-wrap items-center gap-3 mb-4">
+        {state.status !== "ready" && (
+          <span className="text-sm text-[var(--color-text-muted)]">
+            {state.status === "loading" ? "Data source: loading" : "Data source: not available"}
+          </span>
+        )}
         {state.status === "ready" && (
           <>
             <DataSourceBadge source={state.source} />
@@ -117,6 +141,7 @@ export default function GraphPage() {
               aria-hidden="true"
             />
             <input
+              ref={searchRef}
               type="search"
               value={searchQuery}
               onChange={handleSearchChange}
@@ -256,7 +281,7 @@ export default function GraphPage() {
         </div>
 
         <div className="text-xs text-[var(--color-text-muted)]">
-          Use the mouse wheel or + and - keys to zoom, drag to pan, or press Tab to move between nodes. Arrow keys pan when the canvas has focus. Select a node to see details. On a touch screen, zoom in first, then drag to pan.
+          Use the mouse wheel or + and - keys to zoom, drag to pan, or press Tab to move between nodes. Arrow keys pan when the canvas has focus. Select a node to see details. On a touch screen, zoom in first, then drag to pan. When searching, press Enter for the next match, the down arrow to go to it, and Escape to return.
         </div>
       </div>
     </PageLayout>

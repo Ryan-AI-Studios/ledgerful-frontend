@@ -6,7 +6,7 @@
  * the export directory.
  */
 import { createServer } from "node:http";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -71,7 +71,10 @@ async function resolveExportFile(outDir, pathname) {
     if (!isInside(root, candidate)) return null;
     try {
       const info = await stat(candidate);
-      if (info.isFile()) return candidate;
+      if (!info.isFile()) continue;
+      // A link inside the export must not lead outside it.
+      const real = await realpath(candidate);
+      return isInside(await realpath(root), real) ? real : null;
     } catch {
       // try the next static-export spelling
     }

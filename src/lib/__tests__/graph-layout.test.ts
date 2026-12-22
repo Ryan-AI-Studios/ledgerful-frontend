@@ -213,6 +213,19 @@ describe("supplied layouts and malformed coordinates", () => {
     expect(layout.bounds.maxX).toBe(Math.max(...layout.nodes.map((n) => n.x)) + 180);
   });
 
+  it("replaces a supplied layout too wide or too tall to fit a phone at the lowest zoom", () => {
+    for (const far of [{ x: 1e9, y: 0 }, { x: 0, y: 1e9 }, { x: 3100, y: 0 }, { x: 0, y: 2700 }]) {
+      const layout = layoutGraph({ nodes: [node("a", { x: 0, y: 0 }), node("b", far)], edges: [edge("e", "a", "b")] });
+      expectUsableLayout(layout);
+      expect(layout.nodes.find((n) => n.id === "b")).not.toMatchObject(far);
+      expect(layout.bounds.width * 0.1).toBeLessThanOrEqual(341);
+      expect(layout.bounds.height * 0.1).toBeLessThanOrEqual(270);
+    }
+    const kept = { x: 3000, y: 0 };
+    const layout = layoutGraph({ nodes: [node("a", { x: 0, y: 0 }), node("b", kept)], edges: [] });
+    expect(layout.nodes.find((n) => n.id === "b")).toMatchObject(kept);
+  });
+
   it("preserves the existing seven-point sample", () => {
     const coords = [[200,200], [400,300], [600,200], [400,100], [100,300], [700,300], [300,400]];
     const nodes = coords.map(([x, y], i) => node(`n${i}`, { x, y }));
@@ -605,6 +618,53 @@ describe("link routing stays clear of other nodes", () => {
     expect(loop.y1).toBe(loop.y2);
     expect(loop.curved).toBe(true);
     expect(sampleEdgePath(loop).length).toBeGreaterThan(10);
+  });
+
+  it("replaces a supplied layout that leaves no clear route for a link", () => {
+    // Staggered rows this close leave no lane between the nodes.
+    const nodes: GraphNode[] = [];
+    for (let row = 0; row < 7; row++) {
+      for (let col = 0; col < 7; col++) {
+        nodes.push(node(`n${row}${col}`, { x: col * 80 + (row % 2) * 40, y: row * 48 }));
+      }
+    }
+    const unlinked = layoutGraph({ nodes, edges: [] });
+    expect(unlinked.nodes.find((n) => n.id === "n33")).toMatchObject({ x: 280, y: 144 });
+    const layout = layoutGraph({ nodes, edges: [edge("far", "n33", "n00"), edge("self", "n33", "n33")] });
+    expect(layout.nodes.find((n) => n.id === "n33")).not.toMatchObject({ x: 280, y: 144 });
+    expect(layout.edges).toHaveLength(2);
+    expectLinksClearOfOtherNodes(layout);
+  });
+
+  it("keeps many loops and repeated links on one node clear of its neighbours", () => {
+    const nodes = Array.from({ length: 9 }, (_, i) => node(`n${i}`));
+    const edges = Array.from({ length: 12 }, (_, i) => edge(`loop${String(i).padStart(2, "0")}`, "n4", "n4"));
+    for (let i = 0; i < 12; i++) edges.push(edge(`pair${String(i).padStart(2, "0")}`, "n4", "n8"));
+    const layout = layoutGraph({ nodes, edges });
+    expect(layout.edges).toHaveLength(24);
+    expectLinksClearOfOtherNodes(layout);
+  });
+
+  it("keeps every link clear for many different supplied and generated layouts", () => {
+    let seed = 710;
+    const next = (limit: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return Math.floor((seed / 2147483648) * limit);
+    };
+    let supplied = 0;
+    for (let round = 0; round < 120; round++) {
+      const count = 2 + next(24);
+      const placed = round % 2 === 0;
+      const nodes = Array.from({ length: count }, (_, i) =>
+        node(`n${i}`, placed ? { x: (i % 5) * 95 + next(15), y: Math.floor(i / 5) * 64 + next(15) } : {}),
+      );
+      const edges = Array.from({ length: count * 2 }, (_, i) => edge(`e${i}`, `n${next(count)}`, `n${next(count)}`));
+      const layout = layoutGraph({ nodes, edges });
+      if (placed && layout.nodes[0].x === nodes.find((n) => n.id === layout.nodes[0].id)!.x) supplied++;
+      expect(layout.edges).toHaveLength(edges.length);
+      expectLinksClearOfOtherNodes(layout);
+    }
+    expect(supplied).toBeGreaterThan(10);
   });
 
   it("keeps duplicate edge ids in deterministic sorted order without dropping either edge", () => {

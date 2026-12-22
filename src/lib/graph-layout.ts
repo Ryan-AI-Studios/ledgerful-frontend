@@ -67,6 +67,13 @@ const VERTICAL_PADDING = 48;
 /** Coordinates beyond this magnitude are treated as unusable so bounds stay finite and useful. */
 const MAX_ABS_COORD = 1e9;
 
+/**
+ * Largest supplied layout, padding included, that still fits the smallest
+ * drawing area (a phone) at the lowest zoom.
+ */
+const MAX_SUPPLIED_WIDTH = 3400;
+const MAX_SUPPLIED_HEIGHT = 2700;
+
 /** Node glyph size shared with the canvas and tests: circles r=12, change squares 24x24. */
 export const NODE_SHAPE_HALF = 12;
 /** Space kept between a drawn link and any other node's glyph. */
@@ -105,7 +112,7 @@ function isUsableCoord(value: unknown): value is number {
 
 /**
  * Supplied coordinates are preserved only when they form a complete, non-overlapping layout.
- * Partial, malformed, extreme or duplicate coordinates fall back to generated positions.
+ * Partial, malformed, extreme, duplicate or too widely spread coordinates fall back to generated positions.
  */
 function suppliedPositions(nodes: GraphNode[]): Map<string, Point> | null {
   if (nodes.length === 0) return null;
@@ -118,6 +125,8 @@ function suppliedPositions(nodes: GraphNode[]): Map<string, Point> | null {
     }
     positions.set(node.id, { x: node.x, y: node.y });
   }
+  const bounds = makeBounds([...positions.values()]);
+  if (bounds.width > MAX_SUPPLIED_WIDTH || bounds.height > MAX_SUPPLIED_HEIGHT) return null;
   return positions;
 }
 
@@ -804,7 +813,7 @@ function selfLoopSegments(
   node: PositionedGraphNode,
   lane: number,
   obstacles: Rect[],
-): EdgePathSegment[] {
+): EdgePathSegment[] | null {
   // A teardrop cubic loop leaning up and to the right. Each extra loop on the
   // same node is larger and rotated so every self link stays visible.
   const baseAngles = [-Math.PI / 4, -Math.PI / 2, Math.PI / 4, Math.PI / 3, -Math.PI / 6];
@@ -837,10 +846,8 @@ function selfLoopSegments(
       return [{ kind: "C", cx1: c1.x, cy1: c1.y, cx2: c2.x, cy2: c2.y, x: node.x, y: node.y }];
     }
   }
-  // Extremely dense supplied layouts still get a loop; tests verify normal layouts.
-  const c1 = { x: node.x + baseRadius * 1.2, y: node.y - baseRadius * 1.4 };
-  const c2 = { x: node.x + baseRadius * 2, y: node.y - baseRadius * 0.2 };
-  return [{ kind: "C", cx1: c1.x, cy1: c1.y, cx2: c2.x, cy2: c2.y, x: node.x, y: node.y }];
+  // Many loops on one node: the larger ones would reach a neighbour, so reuse the first size.
+  return lane > 0 ? selfLoopSegments(node, 0, obstacles) : null;
 }
 
 interface RoutedEdge {
@@ -855,7 +862,8 @@ interface RoutedEdge {
 function routeEdges(
   nodes: PositionedGraphNode[],
   edges: GraphEdge[],
-): PositionedGraphEdge[] {
+  requireClear: boolean,
+): PositionedGraphEdge[] | null {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const lattice = buildLattice(nodes);
   if (lattice.nx * lattice.ny <= 4096) {
@@ -957,7 +965,10 @@ function routeEdges(
     }
 
     if (!segments) {
-      // Last-resort straight line; the lattice above should always succeed for valid layouts.
+      // No clear route: these positions cannot be drawn without crossing a node.
+      if (requireClear) return null;
+      // The generated grid keeps a free lane around every node, so this is not
+      // expected there. A crossing link would still tell more than no graph.
       segments = [{ kind: "L", x: target.x, y: target.y }];
     }
 
@@ -1027,21 +1038,29 @@ export function sampleEdgePath(edge: PositionedGraphEdge, step: number = CURVE_S
   return points;
 }
 
-function buildLayout(nodes: GraphNode[], edges: GraphEdge[], positions: Map<string, Point>): GraphLayout {
+function buildLayout(
+  nodes: GraphNode[],
+  edges: GraphEdge[],
+  positions: Map<string, Point>,
+  requireClear: boolean,
+): GraphLayout | null {
   const positioned: PositionedGraphNode[] = nodes.map((node) => {
     const point = positions.get(node.id)!;
     return { ...node, x: point.x, y: point.y };
   });
+  const routed = routeEdges(positioned, edges, requireClear);
+  if (!routed) return null;
   return {
     nodes: positioned,
-    edges: routeEdges(positioned, edges),
+    edges: routed,
     bounds: makeBounds(positioned),
   };
 }
 
 /**
  * Pure, deterministic graph layout.
- * A complete usable supplied layout (finite, in-range, visually separated positions) is kept verbatim.
+ * A complete usable supplied layout (finite, in-range, visually separated, with a clear route for every link)
+ * is kept verbatim.
  * Otherwise nodes are sorted by id: connected components follow relationship layers and share a compact snake grid.
  * Edges are routed from the pure result so no link crosses another node's shape; duplicate pairs and self links
  * stay separate and visible. Input objects are never mutated and the result does not depend on input order.
@@ -1053,6 +1072,7 @@ export function layoutGraph(data: GraphData): GraphLayout {
   const edges = data.edges
     .filter((edge) => known.has(edge.source) && known.has(edge.target))
     .sort(compareEdges);
-  const positions = suppliedPositions(nodes) ?? autoPositions(ids, edges);
-  return buildLayout(nodes, edges, positions);
+  const supplied = suppliedPositions(nodes);
+  const kept = supplied && buildLayout(nodes, edges, supplied, true);
+  return kept ?? buildLayout(nodes, edges, autoPositions(ids, edges), false)!;
 }

@@ -87,6 +87,8 @@ export function GraphCanvas({
   // Reset to a fitted view when a different graph arrives.
   useEffect(() => {
     hasUserAdjustedRef.current = false;
+    // A view saved for the previous graph means nothing for this one.
+    if (preSearchRef.current) preSearchRef.current.adjusted = false;
     const current = dimensionsRef.current;
     if (current.width > 0 && current.height > 0) {
       setViewBox(fitViewBox(layout.bounds, current.width, current.height, GRAPH_MIN_SCALE, GRAPH_MAX_SCALE));
@@ -106,7 +108,7 @@ export function GraphCanvas({
       if (previous.width === width && previous.height === height) return;
       dimensionsRef.current = { width, height };
       setDimensions({ width, height });
-      if (!hasUserAdjustedRef.current) {
+      if (!hasUserAdjustedRef.current && !wasSearchActiveRef.current) {
         setViewBox(fitViewBox(layout.bounds, width, height, GRAPH_MIN_SCALE, GRAPH_MAX_SCALE));
       } else if (previous.width > 0 && previous.height > 0) {
         setViewBox((prev) => preserveViewCentre(prev, previous.width, previous.height, width, height));
@@ -197,12 +199,18 @@ export function GraphCanvas({
       const saved = preSearchRef.current;
       if (saved) {
         hasUserAdjustedRef.current = saved.adjusted;
-        setViewBox(saved.view);
+        const current = dimensionsRef.current;
+        // An untouched view is always the fitted one, whatever its size was when saved.
+        setViewBox(
+          saved.adjusted
+            ? saved.view
+            : fitViewBox(layout.bounds, current.width, current.height, GRAPH_MIN_SCALE, GRAPH_MAX_SCALE),
+        );
       }
       preSearchRef.current = null;
     }
     wasSearchActiveRef.current = searchActive;
-  }, [searchActive]);
+  }, [searchActive, layout.bounds]);
 
   // Bring the active search match into view without moving keyboard focus out of the box.
   useEffect(() => {

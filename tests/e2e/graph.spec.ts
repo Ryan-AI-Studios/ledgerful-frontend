@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import path from "node:path";
 
@@ -251,7 +251,7 @@ async function fulfillJson(route: Route, body: unknown, status = 200) {
 async function installNetworkWatch(
   page: Page,
   graph: WireGraph,
-  options: { graphStatus?: number } = {},
+  options: { graphStatus?: number; graphReady?: Promise<void> } = {},
 ): Promise<BrowserWatch> {
   const watch: BrowserWatch = {
     remote: new Set<string>(),
@@ -325,6 +325,7 @@ async function installNetworkWatch(
         return;
       case "/api/knowledge-graph": {
         watch.graphRequests.push({ limit: url.searchParams.get("limit"), signedIn });
+        await options.graphReady;
         if (options.graphStatus && options.graphStatus !== 200) {
           await fulfillJson(
             route,
@@ -422,6 +423,26 @@ async function readPathGeometry(page: Page) {
       };
     }),
   );
+}
+
+/** Contrast between a drawn border and the drawing area behind it. */
+async function strokeContrast(shape: Locator): Promise<number> {
+  return shape.evaluate((element) => {
+    const luminance = (color: string) => {
+      const context = document.createElement("canvas").getContext("2d")!;
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data)
+        .slice(0, 3)
+        .map((value) => value / 255)
+        .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const area = element.closest('[role="group"]')!;
+    const border = luminance(getComputedStyle(element).stroke);
+    const behind = luminance(getComputedStyle(area).backgroundColor);
+    return (Math.max(border, behind) + 0.05) / (Math.min(border, behind) + 0.05);
+  });
 }
 
 async function readViewState(page: Page): Promise<ViewState> {
@@ -773,23 +794,52 @@ test.describe("graph layout and controls", () => {
   test("draws a node without a risk level with a visible border", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openGraph(page, sevenNodeGraph());
-    const ratio = await nodeShapeLocator(page, "file:README.md").evaluate((shape) => {
-      const luminance = (color: string) => {
-        const context = document.createElement("canvas").getContext("2d")!;
-        context.fillStyle = color;
-        context.fillRect(0, 0, 1, 1);
-        const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data)
-          .slice(0, 3)
-          .map((value) => value / 255)
-          .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      };
-      const area = shape.closest('[role="group"]')!;
-      const border = luminance(getComputedStyle(shape).stroke);
-      const behind = luminance(getComputedStyle(area).backgroundColor);
-      return (Math.max(border, behind) + 0.05) / (Math.min(border, behind) + 0.05);
-    });
+    const ratio = await strokeContrast(nodeShapeLocator(page, "file:README.md"));
     expect(ratio).toBeGreaterThanOrEqual(3);
+  });
+
+  test("a search typed while the graph loads still clears back to the whole graph", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    let release = () => {};
+    const graphReady = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await installNetworkWatch(page, twoHundredGraph(), { graphReady });
+    await page.goto(`${serverOrigin}/graph`);
+    await page.getByPlaceholder("Auth token").fill(AUTH_TOKEN);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page.getByText("Data source: loading", { exact: true })).toBeVisible();
+    const search = page.getByRole("searchbox", { name: "Search files and changes" });
+    await search.fill(twoHundredGraph().nodes[150].id);
+    release();
+    await expect.poll(async () => (await readViewState(page)).scale).toBeCloseTo(0.9, 2);
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await expect(page.locator('[data-active-match="true"] [data-node-shape="true"]')).toBeInViewport();
+    expect((await readViewState(page)).scale).toBeCloseTo(0.9, 2);
+    await search.fill("");
+    await expect.poll(async () => (await readViewState(page)).scale).toBeLessThan(0.5);
+    await expectGraphInsideCanvas(page);
+  });
+
+  test("the down arrow moves from the search box to the match and Escape returns", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, sevenNodeGraph());
+    const search = page.getByRole("searchbox", { name: "Search files and changes" });
+    await search.fill("app");
+    await search.press("Enter");
+    const match = page.locator('[data-node-id="file:src/app.ts"]');
+    await expect(match).toHaveAttribute("data-active-match", "true");
+    await search.press("ArrowDown");
+    await expect(match).toBeFocused();
+    await page.keyboard.press("Enter");
+    const panel = page.getByRole("complementary", { name: "Node Details" });
+    await expect(panel).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(match).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("app");
   });
 
   test("a search match in a large graph is shown at a readable size", async ({ page }) => {
@@ -990,19 +1040,7 @@ test.describe("graph layout and controls", () => {
       await expect(node).toBeFocused();
       const ring = node.locator('[data-focus-ring="true"]');
       await expect(ring).toHaveCount(1);
-      const darkStroke = await ring.evaluate((element) => getComputedStyle(element).stroke);
-      expect(darkStroke).not.toBe("none");
-      expect(darkStroke).not.toBe("rgba(0, 0, 0, 0)");
-      const lightStroke = await page.evaluate((targetId) => {
-        document.documentElement.classList.remove("dark");
-        const ringElement = document.querySelector(`[data-node-id="${targetId}"] [data-focus-ring="true"]`);
-        const stroke = ringElement ? getComputedStyle(ringElement).stroke : "";
-        document.documentElement.classList.add("dark");
-        return stroke;
-      }, id);
-      expect(lightStroke).not.toBe("none");
-      expect(lightStroke).not.toBe("rgba(0, 0, 0, 0)");
-      expect(lightStroke).toBe(darkStroke);
+      expect(await strokeContrast(ring)).toBeGreaterThanOrEqual(3);
     }
 
     const first = page.locator(`[data-node-id="${readingOrder[0]}"]`);
