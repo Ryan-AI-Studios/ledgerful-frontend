@@ -10,6 +10,7 @@ import {
   graphLabelRoom,
   graphLabelSize,
   shortenGraphLabel,
+  LABEL_HALO_WIDTH,
   NODE_SHAPE_HALF,
 } from "@/lib/graph-layout";
 import {
@@ -488,6 +489,12 @@ export function GraphCanvas({
                   fontSize={labelSize.fontSize}
                   textAnchor="middle"
                   data-node-label={node.id}
+                  // Exact letter widths at every zoom. Rounded ones make labels wider than their room.
+                  textRendering="geometricPrecision"
+                  stroke="var(--color-surface-alt)"
+                  strokeWidth={LABEL_HALO_WIDTH}
+                  strokeLinejoin="round"
+                  style={{ paintOrder: "stroke" }}
                   className="fill-gray-400 pointer-events-none select-none font-mono"
                 >
                   {visibleLabel}

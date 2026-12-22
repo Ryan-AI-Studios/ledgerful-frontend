@@ -731,6 +731,41 @@ test.describe("graph layout and controls", () => {
     });
   }
 
+  test("a link that passes behind a grown label never runs through its letters", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const place = (id: string, x: number, y: number) => ({ id, type: "file" as const, label: `src/${id}/component.ts`, x, y });
+    await openGraph(page, {
+      nodes: [place("middle", 0, 0), place("left", -100, 30), place("right", 100, 30), place("far", 1200, 700)],
+      edges: [{ id: "across", source: "left", target: "right", type: "depends" }],
+    });
+    await expect(page.locator('path[data-edge-id="across"]')).toHaveCount(1);
+    const result = await page.locator('[data-node-label="middle"]').evaluate((element) => {
+      const label = element as SVGTextElement;
+      const link = document.querySelector<SVGPathElement>('path[data-edge-id="across"]')!;
+      const box = label.getBoundingClientRect();
+      const matrix = link.getScreenCTM()!;
+      const length = link.getTotalLength();
+      const crosses = Array.from({ length: 200 }, (_, i) => link.getPointAtLength((length * i) / 199).matrixTransform(matrix))
+        .some((point) => point.x > box.left && point.x < box.right && point.y > box.top && point.y < box.bottom);
+      const style = getComputedStyle(label);
+      return {
+        crosses,
+        labelDrawnAfterLink: Boolean(link.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING),
+        outlineFirst: style.paintOrder.startsWith("stroke"),
+        outlineWidth: parseFloat(style.strokeWidth),
+        outline: style.stroke,
+        canvas: getComputedStyle(label.ownerSVGElement!.parentElement!).backgroundColor,
+      };
+    });
+    // The link must really pass behind this label, or the test proves nothing.
+    expect(result.crosses).toBe(true);
+    expect(result.labelDrawnAfterLink).toBe(true);
+    expect(result.outlineFirst).toBe(true);
+    expect(result.outlineWidth).toBeGreaterThanOrEqual(3);
+    expect(result.outline).toBe(result.canvas);
+    await page.screenshot({ path: test.info().outputPath("graph-link-behind-label.png"), fullPage: true });
+  });
+
   test("refits on resize before interaction and keeps the reader's view after zoom", async ({ page }) => {
     await page.setViewportSize({ width: 1200, height: 800 });
     await openGraph(page, sevenNodeGraph());

@@ -11,6 +11,7 @@ import {
   estimateGraphLabelWidth,
   MAX_LABEL_CHARS,
   LABEL_HEIGHT,
+  LABEL_HALO_WIDTH,
   NODE_SHAPE_HALF,
   type GraphLayout,
   type PositionedGraphNode,
@@ -705,7 +706,7 @@ describe("link routing stays clear of other nodes", () => {
 
 describe("visible labels and reading order", () => {
   it("keeps labels readable when zoomed out and inside the room between nodes", () => {
-    expect(graphLabelSize(1, 240)).toEqual({ fontSize: 10, maxChars: 34, y: 24, charWidth: 6 });
+    expect(graphLabelSize(1, 240)).toEqual({ fontSize: 10, maxChars: 34, y: 31, charWidth: 6 });
     for (const scale of [0.9, 0.6, 0.41, 0.36]) {
       const size = graphLabelSize(scale, 240);
       expect(size.fontSize * scale).toBeGreaterThanOrEqual(8.99);
@@ -716,6 +717,15 @@ describe("visible labels and reading order", () => {
     expect(graphLabelSize(0.1, 40)).toEqual(graphLabelSize(1, 240));
     expect(graphLabelRoom(layoutGraph({ nodes: [node("a"), node("b"), node("c")], edges: [] }).nodes)).toBe(240);
     expect(graphLabelRoom([{ x: 0, y: 0 }, { x: 90, y: 50 }, { x: 10, y: 100 }])).toBe(80);
+  });
+
+  it("keeps labels below the focus ring and above the next row at every size", () => {
+    const ringBottom = 20 + 2.5 / 2;
+    for (const scale of [1, 0.6, 0.36, 0.1]) {
+      const { y, fontSize } = graphLabelSize(scale, 240);
+      expect(y - fontSize * 0.73 - LABEL_HALO_WIDTH / 2).toBeGreaterThan(ringBottom);
+      expect(y + fontSize * 0.25 + LABEL_HALO_WIDTH / 2).toBeLessThan(96 - 20);
+    }
   });
 
   it("shortens long paths in the middle while keeping the root and file name", () => {

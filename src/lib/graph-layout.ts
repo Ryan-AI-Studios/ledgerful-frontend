@@ -65,7 +65,7 @@ interface Rect {
 const COL_GAP = 240; // horizontal room for a readable label
 const ROW_GAP = 96;
 const HORIZONTAL_PADDING = 180;
-const VERTICAL_PADDING = 48;
+const VERTICAL_PADDING = 54;
 /** Coordinates beyond this magnitude are treated as unusable so bounds stay finite and useful. */
 const MAX_ABS_COORD = 1e9;
 
@@ -88,7 +88,7 @@ const DRAG_AVOID_PENALTY = 10000;
 
 /** Longest visible label in characters. At 10px monospace this stays under the 240px column gap. */
 export const MAX_LABEL_CHARS = 34;
-export const LABEL_CHAR_WIDTH = 6;
+const LABEL_CHAR_WIDTH = 6;
 export const LABEL_HEIGHT = 12;
 
 const LABEL_ELLIPSIS = "…";
@@ -327,7 +327,11 @@ const MIN_LABEL_SCREEN_SIZE = 9;
 const MAX_LABEL_GROWTH = 2.5;
 const MIN_LABEL_CHARS = 10;
 /** Nodes at least this far apart vertically cannot touch each other's largest label. */
-const LABEL_ROW_REACH = 62;
+const LABEL_ROW_REACH = 66;
+/** Room below the node centre for the shape and its focus ring. */
+const LABEL_TOP = 21;
+/** Outline in the canvas color, so a link that passes behind a label never runs through its letters. */
+export const LABEL_HALO_WIDTH = 3;
 
 /** Horizontal room for a label: the smallest gap between two nodes close enough in height to collide. */
 export function graphLabelRoom(nodes: ReadonlyArray<{ x: number; y: number }>): number {
@@ -361,7 +365,7 @@ export function graphLabelSize(scale: number, room: number): GraphLabelSize {
   return {
     fontSize: LABEL_FONT_SIZE * growth,
     maxChars: growth > 1 ? Math.min(MAX_LABEL_CHARS, Math.floor(usable / charWidth)) : MAX_LABEL_CHARS,
-    y: 14 + LABEL_FONT_SIZE * growth,
+    y: LABEL_TOP + LABEL_FONT_SIZE * growth,
     charWidth,
   };
 }
