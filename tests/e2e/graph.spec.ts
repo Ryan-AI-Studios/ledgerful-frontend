@@ -1490,8 +1490,8 @@ test.describe("graph layout and controls", () => {
   });
 
   test("clicking a node in a low drawing area at full zoom keeps its whole ring in view", async ({ page }) => {
-    // The ring is about 425 px high at full zoom and the drawing area 438 px.
-    await page.setViewportSize({ width: 1440, height: 849 });
+    // The ring is 425 px high at full zoom and the drawing area 428 px.
+    await page.setViewportSize({ width: 1440, height: 839 });
     await openGraph(page, sevenNodeGraph());
     const canvas = page.getByRole("group", { name: "Knowledge graph" });
     const id = "file:src/app.ts";
@@ -1504,7 +1504,7 @@ test.describe("graph layout and controls", () => {
     const area = (await canvas.boundingBox())!;
     const ring = 21.25 * scale;
     expect(area.height).toBeGreaterThan(2 * ring);
-    expect(area.height).toBeLessThan(2 * ring + 24);
+    expect(area.height).toBeLessThan(2 * ring + 6);
     // The label is cut at the left, so the click has to move the node.
     await dragNodeTo(page, id, { x: area.x + 250, y: area.y + 220 });
     const before = await nodeCentre(page, id);

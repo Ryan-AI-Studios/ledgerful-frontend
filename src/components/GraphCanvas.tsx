@@ -312,6 +312,7 @@ export function GraphCanvas({
         searchMatchRoom(node, prev.scale, labelRoom, current.width, current.height),
       ),
     );
+    // revealRequest runs this again on every Enter, also when the match is the same.
   }, [searchActive, activeMatchId, revealRequest, nodeById, labelRoom]);
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
