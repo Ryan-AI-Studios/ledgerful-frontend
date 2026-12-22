@@ -6,6 +6,7 @@ import {
   graphLabelSize,
   layoutGraph,
   sampleEdgePath,
+  graphLabelColumns,
   shortenGraphLabel,
   readingOrderNodes,
   estimateGraphLabelWidth,
@@ -811,6 +812,32 @@ describe("visible labels and reading order", () => {
     expect(shortenGraphLabel("a-very-long-file-name.ts", 12).length).toBeLessThanOrEqual(12);
     expect(shortenGraphLabel("abcdef", 1)).toBe("…");
     expect(shortenGraphLabel("short", 0)).toBe("");
+  });
+
+  it("never cuts a character in half and counts wide ones double", () => {
+    const rocket = shortenGraphLabel("abcdefghijklmn🚀-customer-account-service.ts");
+    expect(rocket.isWellFormed()).toBe(true);
+    expect(graphLabelColumns(rocket)).toBeLessThanOrEqual(MAX_LABEL_CHARS);
+    const tail = shortenGraphLabel("customer-account-service-file-🚀abcdefghijklmn.ts");
+    expect(tail.isWellFormed()).toBe(true);
+
+    expect(graphLabelColumns("漢字.ts")).toBe(7);
+    const wide = shortenGraphLabel("顧客口座照合サービスの設定ファイルです.ts");
+    expect(wide).toContain("…");
+    expect(wide.endsWith(".ts")).toBe(true);
+    expect(graphLabelColumns(wide)).toBeLessThanOrEqual(MAX_LABEL_CHARS);
+    expect(graphLabelColumns(wide)).toBeGreaterThan(MAX_LABEL_CHARS - 4);
+    expect(estimateGraphLabelWidth("漢字")).toBe(24);
+    expect(graphLabelColumns("価格︐設定.ts")).toBe(13);
+    expect(graphLabelColumns("価格\u2329設定.ts")).toBe(13);
+    expect(graphLabelColumns("⌚⭐")).toBe(4);
+    // A plain sign or digit that U+FE0F turns into an emoji.
+    expect(graphLabelColumns("\u2764\uFE0F1\uFE0F\u20E3")).toBe(4);
+
+    // An accent stays with its letter, and a joined emoji is one character.
+    expect(shortenGraphLabel("漢abcdefghijkle\u0301-customer-account-service.ts")).not.toMatch(/e…/);
+    expect(graphLabelColumns("e\u0301")).toBe(1);
+    expect(graphLabelColumns("👩\u200d💻")).toBe(2);
   });
 
   it("leaves the full label untouched on the node for the accessible name and detail panel", () => {
