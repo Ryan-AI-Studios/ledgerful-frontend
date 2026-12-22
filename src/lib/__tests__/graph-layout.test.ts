@@ -62,6 +62,12 @@ function expectUsableLayout(layout: GraphLayout) {
     expect(source).toBeDefined();
     expect(target).toBeDefined();
     expect([e.x1, e.y1, e.x2, e.y2]).toEqual([source!.x, source!.y, target!.x, target!.y]);
+    for (const point of sampleEdgePath(e, 4)) {
+      expect(point.x).toBeGreaterThanOrEqual(layout.bounds.minX);
+      expect(point.x).toBeLessThanOrEqual(layout.bounds.maxX);
+      expect(point.y).toBeGreaterThanOrEqual(layout.bounds.minY);
+      expect(point.y).toBeLessThanOrEqual(layout.bounds.maxY);
+    }
   }
 }
 
@@ -598,6 +604,30 @@ describe("link routing stays clear of other nodes", () => {
     expect(layout.edges).toHaveLength(199);
     expect(layout.undrawnEdges).toEqual([]);
     expectLinksClearOfOtherNodes(layout);
+  });
+
+  it("keeps links between the same nodes apart when another node blocks the straight line", () => {
+    const nodes = [node("a", { x: 0, y: 0 }), node("b", { x: 240, y: 0 }), node("c", { x: 480, y: 0 })];
+    for (const directions of [["ac", "ac"], ["ac", "ca"], ["ac", "ca", "ac", "ca"], ["ca", "ac", "ac"]]) {
+      const edges = directions.map((way, index) => edge(`e${index}`, way[0], way[1]));
+      const layout = layoutGraph({ nodes, edges });
+      expect(layout.undrawnEdges).toEqual([]);
+      expectLinksClearOfOtherNodes(layout);
+      expectUsableLayout(layout);
+      // The middle of each line shows which way round b it goes, whichever end it starts from.
+      const middles = layout.edges.map((link) => {
+        const points = sampleEdgePath(link, 2);
+        const middle = points[Math.floor(points.length / 2)];
+        return `${Math.round(middle.x / 4)},${Math.round(middle.y / 4)}`;
+      });
+      expect(new Set(middles).size, directions.join(" ")).toBe(directions.length);
+    }
+  });
+
+  it.each([12, 40, 60, 200])("keeps every link of a %i-node star inside the drawing area", (count) => {
+    const nodes = Array.from({ length: count }, (_, i) => node(`n${String(i).padStart(3, "0")}`));
+    const edges = nodes.slice(1).map((target, index) => edge(`e${index}`, "n000", target.id, "depends"));
+    expectUsableLayout(layoutGraph({ nodes, edges }));
   });
 
   it("keeps two edges between the same nodes and a self link, each visible and clear", () => {

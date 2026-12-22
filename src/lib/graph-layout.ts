@@ -66,6 +66,10 @@ const COL_GAP = 240; // horizontal room for a readable label
 const ROW_GAP = 96;
 const HORIZONTAL_PADDING = 180;
 const VERTICAL_PADDING = 54;
+/** Room for the line itself outside its centre. */
+const LINK_PADDING = 12;
+/** Curves between the same two nodes bend at least this far apart, so each line can be told from the next. */
+const MIN_CURVE_GAP = 24;
 /** Coordinates beyond this magnitude are treated as unusable so bounds stay finite and useful. */
 const MAX_ABS_COORD = 1e9;
 
@@ -128,8 +132,11 @@ function suppliedPositions(nodes: GraphNode[]): Map<string, Point> | null {
     positions.set(node.id, { x: node.x, y: node.y });
   }
   const bounds = makeBounds([...positions.values()]);
-  if (bounds.width > MAX_SUPPLIED_WIDTH || bounds.height > MAX_SUPPLIED_HEIGHT) return null;
-  return positions;
+  return fitsLowestZoom(bounds) ? positions : null;
+}
+
+function fitsLowestZoom(bounds: GraphLayoutBounds): boolean {
+  return bounds.width <= MAX_SUPPLIED_WIDTH && bounds.height <= MAX_SUPPLIED_HEIGHT;
 }
 
 function layoutComponent(ids: string[], edges: GraphEdge[]): Map<string, Point> {
@@ -506,6 +513,7 @@ function tryQuadraticRoute(
   obstacles: Rect[],
   preferredSigns: readonly number[] = [1, -1],
   minOffset = 36,
+  usedControls: Point[] = [],
 ): EdgePathSegment[] | null {
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -520,7 +528,9 @@ function tryQuadraticRoute(
     for (const sign of preferredSigns) {
       const cx = midX + nx * magnitude * sign;
       const cy = midY + ny * magnitude * sign;
+      if (usedControls.some((used) => Math.hypot(used.x - cx, used.y - cy) < MIN_CURVE_GAP)) continue;
       if (!quadraticClears(x1, y1, cx, cy, x2, y2, obstacles)) continue;
+      usedControls.push({ x: cx, y: cy });
       return [{ kind: "Q", cx, cy, x: x2, y: y2 }];
     }
   }
@@ -932,7 +942,7 @@ function routeEdges(
   }
   const groupLanes = new Map<string, number>();
   const groupAvoid = new Map<string, Set<string>>();
-  const groupCurveControls = new Map<string, Set<string>>();
+  const groupCurveControls = new Map<string, Point[]>();
 
   const routed: RoutedEdge[] = [];
   const undrawnEdges: GraphEdge[] = [];
@@ -950,7 +960,7 @@ function routeEdges(
     const avoid = recordedAvoid === undefined ? new Set<string>() : recordedAvoid;
     groupAvoid.set(groupKey, avoid);
     const recordedControls = groupCurveControls.get(groupKey);
-    const usedControls = recordedControls === undefined ? new Set<string>() : recordedControls;
+    const usedControls = recordedControls === undefined ? [] : recordedControls;
     groupCurveControls.set(groupKey, usedControls);
 
     let segments: EdgePathSegment[] | null = null;
@@ -979,10 +989,12 @@ function routeEdges(
 
     if (!segments && groupSize > 1 && lane > 0) {
       // Duplicate pair: bow each extra link to its own side so both stay visible.
-      const sign = lane % 2 === 1 ? 1 : -1;
+      // A link drawn the other way round has its sides swapped, so turn it back first.
+      const facing = compareText(edge.source, edge.target) > 0 ? -1 : 1;
+      const sign = (lane % 2 === 1 ? 1 : -1) * facing;
       const preferred = [sign, -sign];
       const minOffset = 36 + Math.floor((lane - 1) / 2) * 24;
-      const candidates = tryQuadraticRoute(
+      segments = tryQuadraticRoute(
         source.x,
         source.y,
         target.x,
@@ -990,15 +1002,8 @@ function routeEdges(
         obstacles,
         preferred,
         minOffset,
+        usedControls,
       );
-      if (candidates) {
-        const control = candidates[0] as Extract<EdgePathSegment, { kind: "Q" }>;
-        const signature = `${control.cx.toFixed(2)},${control.cy.toFixed(2)}`;
-        if (!usedControls.has(signature)) {
-          usedControls.add(signature);
-          segments = candidates;
-        }
-      }
     }
 
     if (!segments) {
@@ -1007,7 +1012,16 @@ function routeEdges(
       if (direct && !isDuplicateExtra) {
         segments = [{ kind: "L", x: target.x, y: target.y }];
       } else if (!isDuplicateExtra && nodes.length <= 40) {
-        segments = tryQuadraticRoute(source.x, source.y, target.x, target.y, obstacles);
+        segments = tryQuadraticRoute(
+          source.x,
+          source.y,
+          target.x,
+          target.y,
+          obstacles,
+          [1, -1],
+          36,
+          usedControls,
+        );
       }
     }
 
@@ -1092,6 +1106,21 @@ export function sampleEdgePath(edge: PositionedGraphEdge, step: number = CURVE_S
   return points;
 }
 
+/** Grows the drawing area so a link that runs around the outside is not cut off. */
+function includeLinks(bounds: GraphLayoutBounds, edges: PositionedGraphEdge[]): GraphLayoutBounds {
+  let { minX, minY, maxX, maxY } = bounds;
+  for (const edge of edges) {
+    if (!edge.curved) continue;
+    for (const point of sampleEdgePath(edge, 8)) {
+      minX = Math.min(minX, point.x - LINK_PADDING);
+      minY = Math.min(minY, point.y - LINK_PADDING);
+      maxX = Math.max(maxX, point.x + LINK_PADDING);
+      maxY = Math.max(maxY, point.y + LINK_PADDING);
+    }
+  }
+  return { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
+}
+
 /** Places the nodes exactly as given and draws every link that has a clear route. */
 export function buildLayout(
   nodes: GraphNode[],
@@ -1102,10 +1131,11 @@ export function buildLayout(
     const point = positions.get(node.id)!;
     return { ...node, x: point.x, y: point.y };
   });
+  const routed = routeEdges(positioned, edges);
   return {
     nodes: positioned,
-    ...routeEdges(positioned, edges),
-    bounds: makeBounds(positioned),
+    ...routed,
+    bounds: includeLinks(makeBounds(positioned), routed.edges),
   };
 }
 
@@ -1127,6 +1157,6 @@ export function layoutGraph(data: GraphData): GraphLayout {
     .sort(compareEdges);
   const supplied = suppliedPositions(nodes);
   const kept = supplied && buildLayout(nodes, edges, supplied);
-  if (kept && kept.undrawnEdges.length === 0) return kept;
+  if (kept && kept.undrawnEdges.length === 0 && fitsLowestZoom(kept.bounds)) return kept;
   return buildLayout(nodes, edges, autoPositions(ids, edges));
 }

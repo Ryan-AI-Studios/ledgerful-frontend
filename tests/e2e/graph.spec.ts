@@ -1023,6 +1023,9 @@ test.describe("graph layout and controls", () => {
       await drag(10, 5);
       await expect.poll(async () => (await readViewState(page)).centerX).toBeLessThan(before.centerX - 10);
       await expect(page.locator('[data-node-id][aria-pressed="true"]')).toHaveCount(0);
+      const watch = watchByPage.get(page)!;
+      expect(watch.pageErrors, "uncaught page errors").toEqual([]);
+      expect([...watch.remote], "requests to another origin were attempted").toEqual([]);
     } finally {
       await context.close();
     }

@@ -86,7 +86,7 @@ export async function fetchGraph(): Promise<GraphData> {
   // key unique while preserving the daemon's response order.
   const usedIds = new Set<string>();
   const received: GraphEdge[] = data.edges.map((edge, index) => {
-    const baseId = edge.provenance_id ?? `e${index}`;
+    const baseId = edge.provenance_id || `e${index}`;
     let id = baseId;
     let suffix = 1;
     while (usedIds.has(id)) {
