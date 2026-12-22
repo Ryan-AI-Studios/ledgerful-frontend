@@ -104,10 +104,9 @@ export interface SideRoom {
 /** Each side keeps its own room while both fit. Otherwise the smaller side is served first and the other gets the rest. */
 function fitRoom(first: number, second: number, length: number): [number, number] {
   if (first + second <= length) return [first, second];
-  const half = length / 2;
-  if (first <= half) return [first, length - first];
-  if (second <= half) return [length - second, second];
-  return [half, half];
+  if (first < second && first <= length) return [first, length - first];
+  if (second < first && second <= length) return [length - second, second];
+  return [length / 2, length / 2];
 }
 
 /**

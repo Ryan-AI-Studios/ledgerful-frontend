@@ -831,6 +831,8 @@ describe("visible labels and reading order", () => {
     expect(graphLabelColumns("価格︐設定.ts")).toBe(13);
     expect(graphLabelColumns("価格\u2329設定.ts")).toBe(13);
     expect(graphLabelColumns("⌚⭐")).toBe(4);
+    // A plain sign or digit that U+FE0F turns into an emoji.
+    expect(graphLabelColumns("\u2764\uFE0F1\uFE0F\u20E3")).toBe(4);
 
     // An accent stays with its letter, and a joined emoji is one character.
     expect(shortenGraphLabel("漢abcdefghijkle\u0301-customer-account-service.ts")).not.toMatch(/e…/);

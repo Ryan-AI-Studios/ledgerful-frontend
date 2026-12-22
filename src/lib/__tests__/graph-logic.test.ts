@@ -123,6 +123,11 @@ describe("Graph Utils", () => {
       // Too tall for both: the smaller side is whole, the other gets what is left.
       const uneven = revealPointInView(view, 400, 300, centred, { left: 20, right: 20, top: 100, bottom: 260 });
       expect((centred.y - uneven.y) * uneven.scale).toBeCloseTo(100, 9);
+      // Also when the smaller side needs more than half.
+      const large = revealPointInView(view, 400, 300, centred, { left: 20, right: 20, top: 180, bottom: 260 });
+      expect((centred.y - large.y) * large.scale).toBeCloseTo(180, 9);
+      const largeBelow = revealPointInView(view, 400, 300, centred, { left: 20, right: 20, top: 260, bottom: 180 });
+      expect((centred.y - largeBelow.y) * largeBelow.scale).toBeCloseTo(120, 9);
     });
 
     it("gives a point back only what a resize took from it", () => {

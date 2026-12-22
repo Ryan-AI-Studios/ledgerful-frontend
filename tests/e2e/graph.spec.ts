@@ -1476,7 +1476,8 @@ test.describe("graph layout and controls", () => {
         box.y + box.height - Math.max(label.bottom, ring.y + ring.height),
       );
     };
-    await expect.poll(gaps).toBeGreaterThanOrEqual(-1);
+    // A node that had to move does not end up right at the edge.
+    await expect.poll(gaps).toBeGreaterThanOrEqual(4);
     expect(Math.abs((await centre()).y - before.y)).toBeLessThan(1);
   });
 

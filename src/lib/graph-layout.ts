@@ -286,9 +286,9 @@ function makeBounds(points: Point[]): GraphLayoutBounds {
   return { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
 }
 
-/** Characters that take the room of two Latin letters: East Asian scripts, full-width forms and emoji. */
+/** Characters that take the room of two Latin letters: East Asian scripts, full-width forms and emoji, also a sign that U+FE0F turns into one. */
 const WIDE_CHARACTER =
-  /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u2329\u232A\u{16FE0}-\u{1B2FF}\u{1F000}-\u{1FAFF}\p{Emoji_Presentation}\u{20000}-\u{3FFFD}]/u;
+  /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u2329\u232A\uFE0F\u{16FE0}-\u{1B2FF}\u{1F000}-\u{1FAFF}\p{Emoji_Presentation}\u{20000}-\u{3FFFD}]/u;
 const PLAIN_TEXT = /^[\x20-\x7E\u2026]*$/;
 
 const graphemes =
