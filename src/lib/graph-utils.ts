@@ -109,6 +109,13 @@ function fitRoom(first: number, second: number, length: number): [number, number
   return [length / 2, length / 2];
 }
 
+/** `room` with up to `gap` more on each side, as far as both sides of an axis still fit. */
+export function withGap(room: SideRoom, gap: number, width: number, height: number): SideRoom {
+  const across = Math.min(gap, Math.max(0, (width - room.left - room.right) / 2));
+  const down = Math.min(gap, Math.max(0, (height - room.top - room.bottom) / 2));
+  return { left: room.left + across, right: room.right + across, top: room.top + down, bottom: room.bottom + down };
+}
+
 /**
  * Shift the viewport just enough to bring `point` inside the visible area with
  * `margin` CSS pixels on every side, or its own room on each side. An already

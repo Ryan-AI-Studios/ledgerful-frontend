@@ -7,6 +7,7 @@ import {
   zoomAroundCentre,
   keepPointInView,
   revealPointInView,
+  withGap,
   revealPointReadably,
   GRAPH_READABLE_SCALE,
   preserveViewCentre,
@@ -128,6 +129,12 @@ describe("Graph Utils", () => {
       expect((centred.y - large.y) * large.scale).toBeCloseTo(180, 9);
       const largeBelow = revealPointInView(view, 400, 300, centred, { left: 20, right: 20, top: 260, bottom: 180 });
       expect((centred.y - largeBelow.y) * largeBelow.scale).toBeCloseTo(120, 9);
+    });
+
+    it("adds the gap only on an axis that has room for it", () => {
+      const room = { left: 20, right: 20, top: 160, bottom: 260 };
+      expect(withGap(room, 12, 400, 300)).toEqual({ left: 32, right: 32, top: 160, bottom: 260 });
+      expect(withGap({ ...room, bottom: 130 }, 12, 400, 300)).toEqual({ left: 32, right: 32, top: 165, bottom: 135 });
     });
 
     it("gives a point back only what a resize took from it", () => {

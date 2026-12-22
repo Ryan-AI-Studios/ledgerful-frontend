@@ -25,6 +25,7 @@ import {
   preserveViewCentre,
   keepPointInView,
   revealPointInView,
+  withGap,
   revealPointReadably,
   zoomAroundCentre,
 } from "@/lib/graph-utils";
@@ -138,12 +139,7 @@ export function GraphCanvas({
       const room = focusedNodeRoom(node, prev.scale, labelRoom);
       // Moving a node that is already whole would push others out of a fitted graph.
       if (reveal(room) === prev) return prev;
-      return reveal({
-        left: room.left + REVEAL_GAP,
-        right: room.right + REVEAL_GAP,
-        top: room.top + REVEAL_GAP,
-        bottom: room.bottom + REVEAL_GAP,
-      });
+      return reveal(withGap(room, REVEAL_GAP, current.width, current.height));
     });
   }, [labelRoom]);
 
