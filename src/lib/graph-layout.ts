@@ -957,6 +957,11 @@ function routeEdges(
 
     if (edge.source === edge.target) {
       segments = selfLoopSegments(source, lane, obstacles);
+      if (!segments) {
+        // The routes below join two places. For a loop they would give a line of no length.
+        undrawnEdges.push(edge);
+        continue;
+      }
     } else if (groupSize === 1 || lane === 0) {
       const direct = segmentClearsObstacles(source.x, source.y, target.x, target.y, obstacles);
       if (direct) {

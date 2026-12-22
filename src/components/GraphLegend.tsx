@@ -51,7 +51,7 @@ export function GraphLegend({ data }: { data: GraphData }) {
           <span>{entry.text}</span>
         </div>
       ))}
-      <span>Border color: risk level, named in the node details. Gray: not rated</span>
+      <span>Border color: risk level, named in the node details. Gray: trivial or not rated</span>
     </div>
   );
 }

@@ -100,6 +100,25 @@ describe("fetchGraph edge identity", () => {
     ]);
   });
 
+  it("counts only links whose two ends were sent, and passes on that the graph was cut short", async () => {
+    const whole = await load([{ source: "a", target: "b", relation: "depends", provenance_id: "p" }]);
+    expect(whole.truncated).toBe(false);
+    const partial = await load([
+      { source: "a", target: "b", relation: "depends", provenance_id: "p" },
+      { source: "a", target: "not-sent", relation: "depends", provenance_id: "q" },
+    ]);
+    expect(partial.edges.map((edge) => edge.id)).toEqual(["p"]);
+    expect(partial.truncated).toBe(true);
+    setAuthToken("fixture-graph-token");
+    mockFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ...wireGraph([]), truncated: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    expect((await fetchGraph()).data.truncated).toBe(true);
+  });
+
   it("avoids collisions between generated ids and real provenance ids", async () => {
     const data = await load([
       { source: "a", target: "b", relation: "depends", provenance_id: "e1" },

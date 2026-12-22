@@ -52,6 +52,11 @@ function revealMarginForNode(node: PositionedGraphNode, scale: number, baseMargi
   return Math.max(baseMargin, worldExtent * scale);
 }
 
+/** A finger scrolls the page while the whole graph is in view, and moves the graph once the reader has zoomed in. */
+function isZoomedIn(bounds: GraphLayout["bounds"], scale: number, width: number, height: number): boolean {
+  return scale > fitViewBox(bounds, width, height).scale * 1.01;
+}
+
 export function GraphCanvas({
   layout,
   onSelectNode,
@@ -107,6 +112,8 @@ export function GraphCanvas({
     if (!container) return;
 
     const applySize = (rawWidth: number, rawHeight: number) => {
+      // A hidden drawing area has no size yet, so there is nothing to fit.
+      if (rawWidth <= 0 || rawHeight <= 0) return;
       const width = Math.max(1, Math.round(rawWidth));
       const height = Math.max(1, Math.round(rawHeight));
       const previous = dimensionsRef.current;
@@ -237,6 +244,8 @@ export function GraphCanvas({
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || !event.isPrimary) return;
+    const { width, height } = dimensionsRef.current;
+    if (event.pointerType === "touch" && !isZoomedIn(layout.bounds, viewBox.scale, width, height)) return;
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -376,10 +385,7 @@ export function GraphCanvas({
   const labelSize = graphLabelSize(viewBox.scale, labelRoom);
   // Until the drawing area is measured there is no scale to draw at.
   const isMeasured = dimensions.width > 0 && dimensions.height > 0;
-  // A finger scrolls the page while the whole graph is in view. Once the reader
-  // has zoomed in, a finger moves the graph.
-  const fittedScale = fitViewBox(layout.bounds, dimensions.width, dimensions.height).scale;
-  const canPanByTouch = viewBox.scale > fittedScale * 1.01;
+  const canPanByTouch = isZoomedIn(layout.bounds, viewBox.scale, dimensions.width, dimensions.height);
 
   return (
     <div className="w-full h-full min-h-0 flex flex-col">

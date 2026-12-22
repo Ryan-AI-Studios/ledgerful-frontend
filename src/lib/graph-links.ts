@@ -46,6 +46,12 @@ export function graphNodeLinks(data: GraphData, nodeId: string): GraphNodeLink[]
   return [...outgoing, ...incoming];
 }
 
+/** Tells the reader when the page holds only part of the graph. */
+export function partialGraphText(nodeCount: number, truncated: boolean | undefined, limit: number): string | null {
+  if (nodeCount >= limit) return `at most ${limit} nodes are shown`;
+  return truncated ? "only part of the graph is shown" : null;
+}
+
 /** Tells the reader when the picture leaves links out. The node details still list every link. */
 export function undrawnLinksText(count: number): string | null {
   if (count === 0) return null;

@@ -9,7 +9,7 @@ import { GraphDetailPanel } from "@/components/GraphDetailPanel";
 import { GraphLegend } from "@/components/GraphLegend";
 import { DataSourceBadge } from "@/components/DataSourceBadge";
 import { GRAPH_NODE_LIMIT } from "@/lib/api/graph";
-import { graphNodeLinks, undrawnLinksText } from "@/lib/graph-links";
+import { graphNodeLinks, partialGraphText, undrawnLinksText } from "@/lib/graph-links";
 import { layoutGraph, readingOrderNodes } from "@/lib/graph-layout";
 import { searchGraphNodes, searchMessage, stepSearchIndex } from "@/lib/graph-search";
 import { Search, Info, AlertCircle, RefreshCw } from "lucide-react";
@@ -55,6 +55,9 @@ export default function GraphPage() {
     [state],
   );
 
+  const partialText = state.status === "ready"
+    ? partialGraphText(state.data.nodes.length, state.data.truncated, GRAPH_NODE_LIMIT)
+    : null;
   const undrawnText = undrawnLinksText(layout?.undrawnEdges.length ?? 0);
 
   const orderedNodes = useMemo(
@@ -143,7 +146,7 @@ export default function GraphPage() {
             <DataSourceBadge source={state.source} />
             <span className="text-sm text-[var(--color-text-muted)]">
               {state.data.nodes.length} nodes · {state.data.edges.length} edges
-              {state.data.nodes.length >= GRAPH_NODE_LIMIT && ` · at most ${GRAPH_NODE_LIMIT} nodes are shown`}
+              {partialText && ` · ${partialText}`}
             </span>
             {undrawnText && <span className="text-sm text-[var(--color-text-secondary)]">{undrawnText}</span>}
           </>

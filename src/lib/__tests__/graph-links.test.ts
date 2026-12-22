@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GraphData } from "../types";
-import { graphNodeKind, graphNodeLinks, undrawnLinksText } from "../graph-links";
+import { graphNodeKind, graphNodeLinks, partialGraphText, undrawnLinksText } from "../graph-links";
 
 const data: GraphData = {
   nodes: [
@@ -21,6 +21,13 @@ describe("graph node links in words", () => {
     expect(undrawnLinksText(0)).toBeNull();
     expect(undrawnLinksText(1)).toContain("1 link is not drawn");
     expect(undrawnLinksText(3)).toContain("3 links are not drawn");
+  });
+
+  it("says when only part of the graph is shown", () => {
+    expect(partialGraphText(12, false, 200)).toBeNull();
+    expect(partialGraphText(12, undefined, 200)).toBeNull();
+    expect(partialGraphText(12, true, 200)).toBe("only part of the graph is shown");
+    expect(partialGraphText(200, false, 200)).toBe("at most 200 nodes are shown");
   });
 
   it("names each link from the point of view of the node and skips missing ends", () => {

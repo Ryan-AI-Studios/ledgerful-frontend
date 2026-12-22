@@ -148,6 +148,8 @@ export interface GraphEdge {
 export interface GraphData {
   nodes: GraphNode[];
   edges: GraphEdge[];
+  /** The Engine holds more than it sent. */
+  truncated?: boolean;
 }
 
 export interface Project {

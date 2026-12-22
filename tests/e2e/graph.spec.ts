@@ -982,23 +982,45 @@ test.describe("graph layout and controls", () => {
       await openGraph(page, sevenNodeGraph());
       const area = page.getByRole("group", { name: "Knowledge graph" });
       await expect(area).toHaveCSS("touch-action", "auto");
+      const session = await context.newCDPSession(page);
+      const drag = async (dx: number, dy: number) => {
+        const box = (await area.boundingBox())!;
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+        for (let step = 1; step <= 6; step++) {
+          await session.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: [{ x: x + step * dx, y: y + step * dy }],
+          });
+        }
+        await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      };
+      const areaTop = async () => (await area.boundingBox())!.y;
+      const fitted = await readViewState(page);
+      const topBefore = await areaTop();
+      await drag(0, -15);
+      await expect.poll(areaTop).toBeLessThan(topBefore - 20);
+      await drag(10, 0);
+      // The browser may take a finger drag over at any moment, so the page must refuse it by itself.
+      await area.evaluate((element) => {
+        const send = (target: EventTarget, type: string, clientX: number) =>
+          target.dispatchEvent(
+            new PointerEvent(type, { bubbles: true, pointerId: 77, pointerType: "touch", isPrimary: true, clientX, clientY: 300 }),
+          );
+        send(element, "pointerdown", 150);
+        send(window, "pointermove", 190);
+        send(window, "pointermove", 230);
+        send(window, "pointerup", 230);
+      });
+      await page.waitForTimeout(100);
+      expect(await readViewState(page)).toEqual(fitted);
       await page.getByRole("button", { name: "Zoom in" }).tap();
       await page.getByRole("button", { name: "Zoom in" }).tap();
       await expect(area).toHaveCSS("touch-action", "none");
       await area.scrollIntoViewIfNeeded();
       const before = await readViewState(page);
-      const box = (await area.boundingBox())!;
-      const x = box.x + box.width / 2;
-      const y = box.y + box.height / 2;
-      const session = await context.newCDPSession(page);
-      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
-      for (let step = 1; step <= 6; step++) {
-        await session.send("Input.dispatchTouchEvent", {
-          type: "touchMove",
-          touchPoints: [{ x: x + step * 10, y: y + step * 5 }],
-        });
-      }
-      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await drag(10, 5);
       await expect.poll(async () => (await readViewState(page)).centerX).toBeLessThan(before.centerX - 10);
       await expect(page.locator('[data-node-id][aria-pressed="true"]')).toHaveCount(0);
     } finally {
@@ -1207,6 +1229,12 @@ test.describe("graph layout and controls", () => {
     const canvasBox = await canvas.boundingBox();
     expect(offscreenBox).not.toBeNull();
     expect(canvasBox).not.toBeNull();
+    const startsInside =
+      offscreenBox!.x >= canvasBox!.x &&
+      offscreenBox!.y >= canvasBox!.y &&
+      offscreenBox!.x + offscreenBox!.width <= canvasBox!.x + canvasBox!.width &&
+      offscreenBox!.y + offscreenBox!.height <= canvasBox!.y + canvasBox!.height;
+    expect(startsInside).toBe(false);
     await offscreen.focus();
     await expect.poll(async () => {
       const box = await offscreen.boundingBox();

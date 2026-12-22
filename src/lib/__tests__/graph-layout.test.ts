@@ -658,6 +658,21 @@ describe("link routing stays clear of other nodes", () => {
     expectLinksClearOfOtherNodes(layout);
   });
 
+  it("reports a self link with no room for a loop instead of drawing a line of no length", () => {
+    const nodes: GraphNode[] = [];
+    const positions = new Map<string, { x: number; y: number }>();
+    for (let row = 0; row < 5; row++) {
+      for (let col = 0; col < 5; col++) {
+        nodes.push(node(`n${row}${col}`));
+        positions.set(`n${row}${col}`, { x: col * 40, y: row * 40 });
+      }
+    }
+    const loops = [edge("loop-a", "n22", "n22"), edge("loop-b", "n22", "n22")];
+    const layout = buildLayout(nodes, loops, positions);
+    expect(layout.edges).toEqual([]);
+    expect(layout.undrawnEdges).toEqual(loops);
+  });
+
   it("keeps many loops and repeated links on one node clear of its neighbours", () => {
     const nodes = Array.from({ length: 9 }, (_, i) => node(`n${i}`));
     const edges = Array.from({ length: 12 }, (_, i) => edge(`loop${String(i).padStart(2, "0")}`, "n4", "n4"));

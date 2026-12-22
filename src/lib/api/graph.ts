@@ -76,13 +76,16 @@ export async function fetchGraph(): Promise<GraphData> {
   if (!data || typeof data !== "object" || !Array.isArray(data.nodes)) {
     throw new Error("Invalid graph response: expected nodes array");
   }
+  if (!Array.isArray(data.edges)) {
+    throw new Error("Invalid graph response: expected edges array");
+  }
 
   const nodes: GraphNode[] = data.nodes.map(toGraphNode);
 
   // The daemon can repeat a provenance_id. Keep every edge and make each React
   // key unique while preserving the daemon's response order.
   const usedIds = new Set<string>();
-  const edges: GraphEdge[] = data.edges.map((edge, index) => {
+  const received: GraphEdge[] = data.edges.map((edge, index) => {
     const baseId = edge.provenance_id ?? `e${index}`;
     let id = baseId;
     let suffix = 1;
@@ -100,5 +103,8 @@ export async function fetchGraph(): Promise<GraphData> {
     };
   });
 
-  return { nodes, edges };
+  // A link to a node that was not sent can be neither drawn nor followed, so it is not counted.
+  const known = new Set(nodes.map((node) => node.id));
+  const edges = received.filter((edge) => known.has(edge.source) && known.has(edge.target));
+  return { nodes, edges, truncated: data.truncated === true || edges.length < received.length };
 }
