@@ -1276,35 +1276,75 @@ test.describe("graph layout and controls", () => {
       await expect.poll(async () => (await readViewState(page)).x).toBeGreaterThan(before);
     }
     await node.focus();
+    const before = await readViewState(page);
     const widthBefore = (await canvas.boundingBox())!.width;
     await page.keyboard.press("Enter");
     await expect(page.getByRole("complementary", { name: "Node Details" })).toBeVisible();
     await expect.poll(async () => (await canvas.boundingBox())!.width).toBeLessThan(widthBefore - 100);
+    // The drawing has taken the new width at the reader's own zoom, so this is not the old view squeezed.
+    await expect
+      .poll(async () => {
+        const width = (await canvas.boundingBox())!.width;
+        return Math.abs((await readViewState(page)).width - width / before.scale);
+      })
+      .toBeLessThan(3 / before.scale);
     await expect(node).toBeFocused();
     const ring = node.locator('[data-focus-ring="true"]');
     await expect.poll(async () => leftGap(ring)).toBeGreaterThanOrEqual(-1);
     const box = (await ring.boundingBox())!;
     const area = (await canvas.boundingBox())!;
     expect(box.x + box.width).toBeLessThanOrEqual(area.x + area.width + 1);
+    expect(box.y).toBeGreaterThanOrEqual(area.y - 1);
+    expect(box.y + box.height).toBeLessThanOrEqual(area.y + area.height + 1);
+  });
+
+  test("selecting a node with the keyboard does not stop the graph from fitting later sizes", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, twoHundredGraph());
+    const canvas = page.getByRole("group", { name: "Knowledge graph" });
+    const fitted = await readViewState(page);
+    const positions = await readNodePositions(page);
+    const leftmost = [...positions].sort((a, b) => a.x - b.x || a.y - b.y)[0];
+    await page.locator(`[data-node-id="${leftmost.id}"]`).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("complementary", { name: "Node Details" })).toBeVisible();
+    await expect.poll(async () => (await readViewState(page)).scale).toBeLessThan(fitted.scale * 0.95);
+    const withDetails = await readViewState(page);
+    await canvas.focus();
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await expect.poll(async () => (await readViewState(page)).scale).toBeLessThan(withDetails.scale * 0.95);
+    await expect
+      .poll(async () => {
+        const view = await readViewState(page);
+        return Math.abs(view.centerX - fitted.centerX) + Math.abs(view.centerY - fitted.centerY);
+      })
+      .toBeLessThan(1);
   });
 
   test("clearing a search after a resize restores the reader's view around the same centre", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openGraph(page, sevenNodeGraph());
+    const start = await readViewState(page);
     await page.getByRole("button", { name: "Zoom in" }).click();
-    const fitted = await readViewState(page);
+    // Away from the middle of the graph, so a view around that middle is not the saved one.
+    await page.getByRole("group", { name: "Knowledge graph" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(async () => Math.abs((await readViewState(page)).centerX - start.centerX)).toBeGreaterThan(10);
+    await expect.poll(async () => Math.abs((await readViewState(page)).centerY - start.centerY)).toBeGreaterThan(10);
+    const saved = await readViewState(page);
     const search = page.getByRole("searchbox", { name: "Search files and changes" });
     await search.fill("tx-1");
     await expect(page.getByTestId("graph-search-status")).toHaveText("1 of 1 matches");
     await page.setViewportSize({ width: 375, height: 812 });
-    await expect.poll(async () => (await readViewState(page)).width).toBeLessThan(fitted.width * 0.7);
+    await expect.poll(async () => (await readViewState(page)).width).toBeLessThan(saved.width * 0.7);
     await search.fill("");
     await expect.poll(async () => {
       const restored = await readViewState(page);
       return (
-        Math.abs(restored.centerX - fitted.centerX) +
-        Math.abs(restored.centerY - fitted.centerY) +
-        Math.abs(restored.scale - fitted.scale)
+        Math.abs(restored.centerX - saved.centerX) +
+        Math.abs(restored.centerY - saved.centerY) +
+        Math.abs(restored.scale - saved.scale)
       );
     }).toBeLessThan(0.1);
   });
