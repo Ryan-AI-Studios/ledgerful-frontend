@@ -828,6 +828,12 @@ describe("visible labels and reading order", () => {
     expect(graphLabelColumns(wide)).toBeLessThanOrEqual(MAX_LABEL_CHARS);
     expect(graphLabelColumns(wide)).toBeGreaterThan(MAX_LABEL_CHARS - 4);
     expect(estimateGraphLabelWidth("漢字")).toBe(24);
+    expect(graphLabelColumns("価格︐設定.ts")).toBe(13);
+
+    // An accent stays with its letter, and a joined emoji is one character.
+    expect(shortenGraphLabel("漢abcdefghijkle\u0301-customer-account-service.ts")).not.toMatch(/e…/);
+    expect(graphLabelColumns("e\u0301")).toBe(1);
+    expect(graphLabelColumns("👩\u200d💻")).toBe(2);
   });
 
   it("leaves the full label untouched on the node for the accessible name and detail panel", () => {

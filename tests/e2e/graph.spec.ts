@@ -1380,6 +1380,51 @@ test.describe("graph layout and controls", () => {
       .toBe(true);
   });
 
+  test("narrowing the window keeps the reader's own view after leaving the search box", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, sevenNodeGraph());
+    await page.getByRole("searchbox", { name: "Search files and changes" }).fill("tx-1");
+    await expect(page.getByTestId("graph-search-status")).toHaveText("1 of 1 matches");
+    await page.getByRole("group", { name: "Knowledge graph" }).focus();
+    for (let press = 0; press < 5; press++) await page.keyboard.press("ArrowRight");
+    const wide = await readViewState(page);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect.poll(async () => (await readViewState(page)).width).toBeLessThan(wide.width * 0.7);
+    expect((await readViewState(page)).centerX).toBeCloseTo(wide.centerX, 0);
+  });
+
+  test("a mouse press does not move a node away before the click", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const graph = sevenNodeGraph();
+    await openGraph(page, graph);
+    const area = (await page.getByRole("group", { name: "Knowledge graph" }).boundingBox())!;
+    const id = (await readNodePositions(page)).sort((a, b) => a.x - b.x || a.y - b.y)[0].id;
+    const node = page.locator(`[data-node-id="${id}"]`);
+    const centre = async () => {
+      const box = (await nodeShapeLocator(page, id).boundingBox())!;
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    // Drag the graph until this node is 15 px from the left edge, so that it is not whole.
+    const start = await centre();
+    const empty = { x: area.x + area.width - 12, y: area.y + 12 };
+    await page.mouse.move(empty.x, empty.y);
+    await page.mouse.down();
+    await page.mouse.move(empty.x - (start.x - area.x - 15), empty.y, { steps: 4 });
+    await page.mouse.up();
+    const before = await centre();
+    expect(Math.abs(before.x - area.x - 15)).toBeLessThan(2);
+
+    await page.mouse.move(before.x, before.y);
+    await page.mouse.down();
+    await expect(node).toBeFocused();
+    await expect(node.locator('[data-focus-ring="true"]')).toBeVisible();
+    expect(await centre()).toEqual(before);
+    await page.mouse.up();
+    await expect(node).toHaveAttribute("aria-pressed", "true");
+    // The click then brings the whole node into view.
+    await expect.poll(async () => (await centre()).x - area.x).toBeGreaterThan(40);
+  });
+
   test("a resize leaves the fitted graph alone when a node with a long name has focus", async ({ page }) => {
     // The height limits the fit, so moving the first row in would push the last row out.
     await page.setViewportSize({ width: 1500, height: 1200 });

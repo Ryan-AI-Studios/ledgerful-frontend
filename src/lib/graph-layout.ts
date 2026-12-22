@@ -288,13 +288,22 @@ function makeBounds(points: Point[]): GraphLayoutBounds {
 
 /** Characters that take the room of two Latin letters: East Asian scripts, full-width forms and emoji. */
 const WIDE_CHARACTER =
-  /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{1F300}-\u{1FAFF}\u{20000}-\u{3FFFD}]/u;
+  /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{1F000}-\u{1FAFF}\u{20000}-\u{3FFFD}]/u;
+const PLAIN_TEXT = /^[\x20-\x7E\u2026]*$/;
+
+const graphemes =
+  typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter("en", { granularity: "grapheme" }) : null;
+
+/** What a reader sees as one character: a letter with its accents, or a whole emoji. */
+function splitCharacters(text: string): string[] {
+  if (!graphemes || PLAIN_TEXT.test(text)) return Array.from(text);
+  return Array.from(graphemes.segment(text), (part) => part.segment);
+}
 
 /** The room a label takes, counted in Latin letters. */
 export function graphLabelColumns(text: string): number {
-  let columns = 0;
-  for (const character of text) columns += WIDE_CHARACTER.test(character) ? 2 : 1;
-  return columns;
+  if (PLAIN_TEXT.test(text)) return text.length;
+  return splitCharacters(text).reduce((columns, character) => columns + (WIDE_CHARACTER.test(character) ? 2 : 1), 0);
 }
 
 /** As many whole characters from the front as fit in `columns`. */
@@ -324,8 +333,7 @@ export function shortenGraphLabel(label: string, maxChars: number = MAX_LABEL_CH
     const chars = width - 1;
     const start = Math.ceil(chars * 0.45);
     const end = chars - start;
-    // Whole characters: a rocket is two code units, and half of one is no letter.
-    const characters = Array.from(text);
+    const characters = splitCharacters(text);
     const head = takeColumns(characters, start).join("").trimEnd();
     const tail = takeColumns(characters.reverse(), end).reverse().join("").trimStart();
     return `${head}${LABEL_ELLIPSIS}${tail}`;

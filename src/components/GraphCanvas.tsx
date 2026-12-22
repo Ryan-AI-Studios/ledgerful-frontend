@@ -60,7 +60,7 @@ function focusedNodeRoom(node: PositionedGraphNode, scale: number, labelRoom: nu
   const ring = NODE_SHAPE_HALF + 10;
   const size = graphLabelSize(scale, labelRoom);
   const labelHalfWidth = (graphLabelColumns(shortenGraphLabel(node.label, size.maxChars)) * size.charWidth) / 2;
-  const side = Math.max(ring, labelHalfWidth) * scale;
+  const side = Math.max(ring, labelHalfWidth + LABEL_HALO_WIDTH / 2) * scale;
   return {
     left: side,
     right: side,
@@ -157,7 +157,8 @@ export function GraphCanvas({
       // Opening the details panel narrows the drawing area. Keep the focused node in it,
       // or the current search match while the reader is still in the search box.
       // This move is not the reader's own, so a view that was fitted goes on being fitted.
-      const keptId = focusedNodeIdRef.current ?? activeMatchIdRef.current;
+      const inSearchBox = document.activeElement instanceof HTMLInputElement;
+      const keptId = focusedNodeIdRef.current ?? (inSearchBox ? activeMatchIdRef.current : null);
       const focused = keptId === null ? undefined : nodeById.get(keptId);
       const keepFocused = (before: ViewBox, after: ViewBox) =>
         focused && previous.width > 0 && previous.height > 0
@@ -377,6 +378,7 @@ export function GraphCanvas({
       suppressClickRef.current = false;
       return;
     }
+    revealNode(node);
     onSelectNode(isSelected ? null : node);
   };
 
@@ -494,10 +496,12 @@ export function GraphCanvas({
                 aria-label={node.label}
                 aria-pressed={isSelected}
                 aria-current={isActiveMatch ? "true" : undefined}
-                onFocus={() => {
+                onFocus={(event) => {
                   focusedNodeIdRef.current = node.id;
                   setFocusedNodeId(node.id);
-                  revealNode(node);
+                  // A mouse press focuses too. Moving the node then would take it from
+                  // under the pointer before the click; the click itself reveals it.
+                  if (event.currentTarget.matches(":focus-visible")) revealNode(node);
                 }}
                 onBlur={() => {
                   if (focusedNodeIdRef.current === node.id) focusedNodeIdRef.current = null;
