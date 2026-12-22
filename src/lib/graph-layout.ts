@@ -286,24 +286,49 @@ function makeBounds(points: Point[]): GraphLayoutBounds {
   return { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
 }
 
+/** Characters that take the room of two Latin letters: East Asian scripts, full-width forms and emoji. */
+const WIDE_CHARACTER =
+  /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{1F300}-\u{1FAFF}\u{20000}-\u{3FFFD}]/u;
+
+/** The room a label takes, counted in Latin letters. */
+export function graphLabelColumns(text: string): number {
+  let columns = 0;
+  for (const character of text) columns += WIDE_CHARACTER.test(character) ? 2 : 1;
+  return columns;
+}
+
+/** As many whole characters from the front as fit in `columns`. */
+function takeColumns(characters: string[], columns: number): string[] {
+  let used = 0;
+  let count = 0;
+  for (const character of characters) {
+    used += graphLabelColumns(character);
+    if (used > columns) break;
+    count += 1;
+  }
+  return characters.slice(0, count);
+}
+
 /**
  * Shorten a long label in the middle so the root and file name stay readable:
  * `src/components/deep/graph-layout.ts` -> `src/…/graph-layout.ts`.
  * The full label is never changed on the node and remains the accessible name.
  */
 export function shortenGraphLabel(label: string, maxChars: number = MAX_LABEL_CHARS): string {
-  if (label.length <= maxChars) return label;
+  if (graphLabelColumns(label) <= maxChars) return label;
   if (maxChars <= 1) return LABEL_ELLIPSIS.slice(0, maxChars);
 
   const middleShorten = (text: string, width: number): string => {
-    if (text.length <= width) return text;
+    if (graphLabelColumns(text) <= width) return text;
     if (width <= 1) return LABEL_ELLIPSIS.slice(0, Math.max(0, width));
     const chars = width - 1;
     const start = Math.ceil(chars * 0.45);
     const end = chars - start;
-    const head = text.slice(0, start).trimEnd();
-    const tail = text.slice(text.length - end).trimStart();
-    return `${head}${LABEL_ELLIPSIS}${tail}`.slice(0, width);
+    // Whole characters: a rocket is two code units, and half of one is no letter.
+    const characters = Array.from(text);
+    const head = takeColumns(characters, start).join("").trimEnd();
+    const tail = takeColumns(characters.reverse(), end).reverse().join("").trimStart();
+    return `${head}${LABEL_ELLIPSIS}${tail}`;
   };
 
   if (label.includes("/")) {
@@ -313,12 +338,12 @@ export function shortenGraphLabel(label: string, maxChars: number = MAX_LABEL_CH
 
     // Keep the root segment and the file name: src/…/graph-layout.ts.
     const compact = `${first}/${LABEL_ELLIPSIS}/${last}`;
-    if (first && last && compact.length <= maxChars) return compact;
+    if (first && last && graphLabelColumns(compact) <= maxChars) return compact;
 
     // If the root plus file name are too long together, shorten only the file name.
     const prefix = `${first}/${LABEL_ELLIPSIS}/`;
-    if (first && last && prefix.length + 4 <= maxChars) {
-      return `${prefix}${middleShorten(last, maxChars - prefix.length)}`;
+    if (first && last && graphLabelColumns(prefix) + 4 <= maxChars) {
+      return `${prefix}${middleShorten(last, maxChars - graphLabelColumns(prefix))}`;
     }
   }
 
@@ -326,7 +351,7 @@ export function shortenGraphLabel(label: string, maxChars: number = MAX_LABEL_CH
 }
 
 export function estimateGraphLabelWidth(visibleLabel: string): number {
-  return visibleLabel.length * LABEL_CHAR_WIDTH;
+  return graphLabelColumns(visibleLabel) * LABEL_CHAR_WIDTH;
 }
 
 const LABEL_FONT_SIZE = 10;

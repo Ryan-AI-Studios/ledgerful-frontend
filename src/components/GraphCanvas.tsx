@@ -9,6 +9,7 @@ import {
   readingOrderNodes,
   graphLabelRoom,
   graphLabelSize,
+  graphLabelColumns,
   shortenGraphLabel,
   LABEL_HALO_WIDTH,
   NODE_SHAPE_HALF,
@@ -45,7 +46,7 @@ const SEARCH_REVEAL_MARGIN = 64;
 function revealMarginForNode(node: PositionedGraphNode, scale: number, baseMargin: number, labelRoom: number): number {
   const size = graphLabelSize(scale, labelRoom);
   const visibleLabel = shortenGraphLabel(node.label, size.maxChars);
-  const labelHalfWidth = (visibleLabel.length * size.charWidth) / 2;
+  const labelHalfWidth = (graphLabelColumns(visibleLabel) * size.charWidth) / 2;
   const worldExtent = Math.max(
     NODE_SHAPE_HALF + 10,
     labelHalfWidth + 8,
@@ -58,7 +59,7 @@ function revealMarginForNode(node: PositionedGraphNode, scale: number, baseMargi
 function focusedNodeRoom(node: PositionedGraphNode, scale: number, labelRoom: number): SideRoom {
   const ring = NODE_SHAPE_HALF + 10;
   const size = graphLabelSize(scale, labelRoom);
-  const labelHalfWidth = (shortenGraphLabel(node.label, size.maxChars).length * size.charWidth) / 2;
+  const labelHalfWidth = (graphLabelColumns(shortenGraphLabel(node.label, size.maxChars)) * size.charWidth) / 2;
   const side = Math.max(ring, labelHalfWidth) * scale;
   return {
     left: side,
@@ -102,10 +103,15 @@ export function GraphCanvas({
   const preSearchRef = useRef<{ view: ViewBox; adjusted: boolean; width: number; height: number } | null>(null);
   const focusedNodeIdRef = useRef<string | null>(null);
   const wasSearchActiveRef = useRef(false);
+  const activeMatchIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     viewBoxRef.current = viewBox;
   }, [viewBox]);
+
+  useEffect(() => {
+    activeMatchIdRef.current = searchActive ? activeMatchId : null;
+  }, [searchActive, activeMatchId]);
 
   const orderedNodes = useMemo(() => readingOrderNodes(layout.nodes), [layout.nodes]);
   const nodeById = useMemo(() => new Map(layout.nodes.map((node) => [node.id, node])), [layout.nodes]);
@@ -127,15 +133,11 @@ export function GraphCanvas({
     const current = dimensionsRef.current;
     if (current.width <= 0 || current.height <= 0) return;
     setViewBox((prev) => {
-      const next = revealPointInView(
-        prev,
-        current.width,
-        current.height,
-        { x: node.x, y: node.y },
-        revealMarginForNode(node, prev.scale, FOCUS_REVEAL_MARGIN, labelRoom),
-      );
-      if (next !== prev) hasUserAdjustedRef.current = true;
-      return next;
+      const reveal = (margin: number | SideRoom) =>
+        revealPointInView(prev, current.width, current.height, { x: node.x, y: node.y }, margin);
+      // Moving a node that is already whole would push others out of a fitted graph.
+      if (reveal(focusedNodeRoom(node, prev.scale, labelRoom)) === prev) return prev;
+      return reveal(revealMarginForNode(node, prev.scale, FOCUS_REVEAL_MARGIN, labelRoom));
     });
   }, [labelRoom]);
 
@@ -152,9 +154,11 @@ export function GraphCanvas({
       const height = Math.max(1, Math.round(rawHeight));
       const previous = dimensionsRef.current;
       if (previous.width === width && previous.height === height) return;
-      // Opening the details panel narrows the drawing area. Keep the focused node in it.
+      // Opening the details panel narrows the drawing area. Keep the focused node in it,
+      // or the current search match while the reader is still in the search box.
       // This move is not the reader's own, so a view that was fitted goes on being fitted.
-      const focused = focusedNodeIdRef.current === null ? undefined : nodeById.get(focusedNodeIdRef.current);
+      const keptId = focusedNodeIdRef.current ?? activeMatchIdRef.current;
+      const focused = keptId === null ? undefined : nodeById.get(keptId);
       const keepFocused = (before: ViewBox, after: ViewBox) =>
         focused && previous.width > 0 && previous.height > 0
           ? keepPointInView(before, previous.width, previous.height, after, width, height, focused,

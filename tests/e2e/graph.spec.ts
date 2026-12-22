@@ -1335,6 +1335,51 @@ test.describe("graph layout and controls", () => {
       .toBeLessThan(1);
   });
 
+  test("tabbing through a graph that fits by its height leaves every node in view", async ({ page }) => {
+    await page.setViewportSize({ width: 1300, height: 800 });
+    const nodes = Array.from({ length: 200 }, (_, index) =>
+      wireNode(`file:n${String(index).padStart(3, "0")}`, `n${index}`, "file", 1),
+    );
+    await openGraph(page, { nodes, edges: [], truncated: true });
+    const status = page.getByText("only part of the graph is shown, at most 200 nodes");
+    await expect(status).toBeVisible();
+    const fitted = await readViewState(page);
+    const positions = await readNodePositions(page);
+    const top = Math.min(...positions.map((node) => node.y));
+    // The top row is closer to the edge than the room a hidden node gets.
+    expect((top - fitted.y) * fitted.scale).toBeLessThan(64);
+    const inOrder = [...positions].sort((a, b) => a.y - b.y || a.x - b.x);
+    for (const node of [inOrder[0], inOrder[inOrder.length - 1]]) {
+      const target = page.locator(`[data-node-id="${node.id}"]`);
+      await target.focus();
+      await expect(target.locator('[data-focus-ring="true"]')).toBeVisible();
+      expect(await readViewState(page)).toEqual(fitted);
+    }
+    await expectGraphInsideCanvas(page);
+  });
+
+  test("narrowing the window keeps the match in view while the reader is in the search box", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, sevenNodeGraph());
+    const search = page.getByRole("searchbox", { name: "Search files and changes" });
+    await search.fill("tx-1");
+    await expect(page.getByTestId("graph-search-status")).toHaveText("1 of 1 matches");
+    const wide = await readViewState(page);
+    const match = (await readNodePositions(page)).find((node) => node.id === "change:tx-1")!;
+    // Off centre, so keeping only the centre would lose it.
+    expect(Math.abs(match.x - wide.centerX)).toBeGreaterThan(200);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect.poll(async () => (await readViewState(page)).width).toBeLessThan(wide.width * 0.7);
+    await expect(search).toBeFocused();
+    await expect
+      .poll(async () => {
+        const area = (await page.getByRole("group", { name: "Knowledge graph" }).boundingBox())!;
+        const shape = (await nodeShapeLocator(page, "change:tx-1").boundingBox())!;
+        return shape.x >= area.x && shape.x + shape.width <= area.x + area.width;
+      })
+      .toBe(true);
+  });
+
   test("a resize leaves the fitted graph alone when a node with a long name has focus", async ({ page }) => {
     // The height limits the fit, so moving the first row in would push the last row out.
     await page.setViewportSize({ width: 1500, height: 1200 });
