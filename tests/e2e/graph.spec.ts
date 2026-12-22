@@ -497,7 +497,13 @@ async function expectLabelsDoNotOverlap(page: Page) {
 async function expectGraphInsideCanvas(page: Page) {
   const canvas = await page.getByRole("group", { name: "Knowledge graph" }).boundingBox();
   expect(canvas).not.toBeNull();
-  const boxes = [...(await readNodeBoxes(page)), ...(await readLabelBoxes(page))];
+  const links = await page.locator("path[data-edge-id]").evaluateAll((elements) =>
+    elements.map((element) => {
+      const { x, y, right, bottom } = element.getBoundingClientRect();
+      return { id: `link ${element.getAttribute("data-edge-id")}`, x, y, right, bottom };
+    }),
+  );
+  const boxes = [...(await readNodeBoxes(page)), ...(await readLabelBoxes(page)), ...links];
   for (const box of boxes) {
     expect(box.x, `${box.id} left of canvas`).toBeGreaterThanOrEqual(canvas!.x - 1);
     expect(box.y, `${box.id} above canvas`).toBeGreaterThanOrEqual(canvas!.y - 1);

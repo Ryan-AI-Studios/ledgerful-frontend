@@ -224,14 +224,14 @@ describe("supplied layouts and malformed coordinates", () => {
   });
 
   it("replaces a supplied layout too wide or too tall to fit a phone at the lowest zoom", () => {
-    for (const far of [{ x: 1e9, y: 0 }, { x: 0, y: 1e9 }, { x: 3100, y: 0 }, { x: 0, y: 2700 }]) {
+    for (const far of [{ x: 1e9, y: 0 }, { x: 0, y: 1e9 }, { x: 2700, y: 0 }, { x: 0, y: 2700 }]) {
       const layout = layoutGraph({ nodes: [node("a", { x: 0, y: 0 }), node("b", far)], edges: [edge("e", "a", "b")] });
       expectUsableLayout(layout);
       expect(layout.nodes.find((n) => n.id === "b")).not.toMatchObject(far);
-      expect(layout.bounds.width * 0.1).toBeLessThanOrEqual(341);
+      expect(layout.bounds.width * 0.1).toBeLessThanOrEqual(286);
       expect(layout.bounds.height * 0.1).toBeLessThanOrEqual(270);
     }
-    const kept = { x: 3000, y: 0 };
+    const kept = { x: 2400, y: 0 };
     const layout = layoutGraph({ nodes: [node("a", { x: 0, y: 0 }), node("b", kept)], edges: [] });
     expect(layout.nodes.find((n) => n.id === "b")).toMatchObject(kept);
   });
@@ -606,6 +606,20 @@ describe("link routing stays clear of other nodes", () => {
     expectLinksClearOfOtherNodes(layout);
   });
 
+  it("replaces scattered supplied positions whose routing grid would be slow to search", () => {
+    const nodes = Array.from({ length: 200 }, (_, index) => {
+      const cluster = Math.floor(index / 50);
+      const step = index % 50;
+      return node(`n${String(index).padStart(3, "0")}`, { x: cluster * 129 + step, y: 48 * step + 12 * cluster });
+    });
+    const edges = [0, 1, 2, 3].map((c) => edge(`e${c}`, nodes[c * 50].id, nodes[c * 50 + 49].id));
+    const started = performance.now();
+    const layout = layoutGraph({ nodes, edges });
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(layout.nodes[1]).not.toMatchObject({ x: nodes[1].x, y: nodes[1].y });
+    expectUsableLayout(layout);
+  });
+
   it("keeps links between the same nodes apart when another node blocks the straight line", () => {
     const nodes = [node("a", { x: 0, y: 0 }), node("b", { x: 240, y: 0 }), node("c", { x: 480, y: 0 })];
     for (const directions of [["ac", "ac"], ["ac", "ca"], ["ac", "ca", "ac", "ca"], ["ca", "ac", "ac"]]) {
@@ -617,10 +631,14 @@ describe("link routing stays clear of other nodes", () => {
       // The middle of each line shows which way round b it goes, whichever end it starts from.
       const middles = layout.edges.map((link) => {
         const points = sampleEdgePath(link, 2);
-        const middle = points[Math.floor(points.length / 2)];
-        return `${Math.round(middle.x / 4)},${Math.round(middle.y / 4)}`;
+        return points[Math.floor(points.length / 2)];
       });
-      expect(new Set(middles).size, directions.join(" ")).toBe(directions.length);
+      middles.forEach((middle, index) => {
+        for (const other of middles.slice(index + 1)) {
+          const gap = Math.hypot(middle.x - other.x, middle.y - other.y);
+          expect(gap, directions.join(" ")).toBeGreaterThanOrEqual(20);
+        }
+      });
     }
   });
 

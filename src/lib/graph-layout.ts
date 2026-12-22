@@ -68,17 +68,19 @@ const HORIZONTAL_PADDING = 180;
 const VERTICAL_PADDING = 54;
 /** Room for the line itself outside its centre. */
 const LINK_PADDING = 12;
-/** Curves between the same two nodes bend at least this far apart, so each line can be told from the next. */
-const MIN_CURVE_GAP = 24;
+/** Bend points of curves between the same two nodes. The lines themselves end up half this far apart. */
+const MIN_CURVE_GAP = 48;
 /** Coordinates beyond this magnitude are treated as unusable so bounds stay finite and useful. */
 const MAX_ABS_COORD = 1e9;
 
 /**
  * Largest supplied layout, padding included, that still fits the smallest
- * drawing area (a phone) at the lowest zoom.
+ * drawing area (a phone 320 pixels wide) at the lowest zoom.
  */
-const MAX_SUPPLIED_WIDTH = 3400;
+const MAX_SUPPLIED_WIDTH = 2840;
 const MAX_SUPPLIED_HEIGHT = 2700;
+/** Rows times columns of node centres. Scattered positions make the grid that links follow too slow to search. */
+const MAX_SUPPLIED_GRID = 1024;
 
 /** Node glyph size shared with the canvas and tests: circles r=12, change squares 24x24. */
 export const NODE_SHAPE_HALF = 12;
@@ -132,7 +134,9 @@ function suppliedPositions(nodes: GraphNode[]): Map<string, Point> | null {
     positions.set(node.id, { x: node.x, y: node.y });
   }
   const bounds = makeBounds([...positions.values()]);
-  return fitsLowestZoom(bounds) ? positions : null;
+  const columns = new Set([...positions.values()].map((point) => point.x)).size;
+  const rows = new Set([...positions.values()].map((point) => point.y)).size;
+  return fitsLowestZoom(bounds) && columns * rows <= MAX_SUPPLIED_GRID ? positions : null;
 }
 
 function fitsLowestZoom(bounds: GraphLayoutBounds): boolean {
