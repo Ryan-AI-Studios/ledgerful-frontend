@@ -19,6 +19,7 @@ import {
   panByScreenDelta,
   preserveViewCentre,
   revealPointInView,
+  revealPointReadably,
   zoomAroundCentre,
 } from "@/lib/graph-utils";
 
@@ -63,6 +64,7 @@ export function GraphCanvas({
   const dimensionsRef = useRef(dimensions);
   const hasUserAdjustedRef = useRef(false);
   const dragRef = useRef<{
+    pointerId: number;
     startX: number;
     startY: number;
     lastX: number;
@@ -79,6 +81,7 @@ export function GraphCanvas({
 
   const orderedNodes = useMemo(() => readingOrderNodes(layout.nodes), [layout.nodes]);
   const nodeById = useMemo(() => new Map(layout.nodes.map((node) => [node.id, node])), [layout.nodes]);
+  const isEmpty = layout.nodes.length === 0;
   const matchSet = useMemo(() => new Set(searchMatchIds), [searchMatchIds]);
 
   // Reset to a fitted view when a different graph arrives.
@@ -138,13 +141,14 @@ export function GraphCanvas({
     };
     container.addEventListener("wheel", handleWheel, { passive: false });
     return () => container.removeEventListener("wheel", handleWheel);
-  }, []);
+    // The drawing area does not exist while the graph is empty.
+  }, [isEmpty]);
 
   // Drag to pan. Only movement past a small threshold suppresses the follow-up click.
   useEffect(() => {
-    const handleMouseMove = (event: MouseEvent) => {
+    const handlePointerMove = (event: PointerEvent) => {
       const drag = dragRef.current;
-      if (!drag) return;
+      if (!drag || event.pointerId !== drag.pointerId) return;
       if (!drag.moved) {
         if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < DRAG_THRESHOLD) {
           return;
@@ -159,9 +163,9 @@ export function GraphCanvas({
       hasUserAdjustedRef.current = true;
       setViewBox((prev) => panByScreenDelta(prev, dx, dy));
     };
-    const handleMouseUp = () => {
+    const handlePointerEnd = (event: PointerEvent) => {
       const drag = dragRef.current;
-      if (!drag) return;
+      if (!drag || event.pointerId !== drag.pointerId) return;
       dragRef.current = null;
       if (drag.moved) {
         suppressClickRef.current = true;
@@ -170,11 +174,13 @@ export function GraphCanvas({
         }, 0);
       }
     };
-    window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", handleMouseUp);
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerEnd);
+    window.addEventListener("pointercancel", handlePointerEnd);
     return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerEnd);
+      window.removeEventListener("pointercancel", handlePointerEnd);
     };
   }, []);
 
@@ -206,7 +212,7 @@ export function GraphCanvas({
     const current = dimensionsRef.current;
     if (current.width <= 0 || current.height <= 0) return;
     setViewBox((prev) =>
-      revealPointInView(
+      revealPointReadably(
         prev,
         current.width,
         current.height,
@@ -216,11 +222,10 @@ export function GraphCanvas({
     );
   }, [searchActive, activeMatchId, nodeById]);
 
-  const handleMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    const target = event.target as Element | null;
-    if (target?.closest?.("button")) return;
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !event.isPrimary) return;
     dragRef.current = {
+      pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
       lastX: event.clientX,
@@ -337,7 +342,7 @@ export function GraphCanvas({
       case "LOW":
         return "var(--color-risk-low, #10b981)";
       default:
-        return "var(--color-border-muted, #9ca3af)";
+        return "var(--color-text-muted, #9ca3af)";
     }
   };
 
@@ -346,7 +351,7 @@ export function GraphCanvas({
     return "var(--color-surface-raised, #374151)";
   };
 
-  if (layout.nodes.length === 0) {
+  if (isEmpty) {
     return (
       <div
         role="group"
@@ -360,6 +365,10 @@ export function GraphCanvas({
 
   const viewWidth = dimensions.width > 0 ? dimensions.width / viewBox.scale : 1;
   const viewHeight = dimensions.height > 0 ? dimensions.height / viewBox.scale : 1;
+  // A finger scrolls the page while the whole graph is in view. Once the reader
+  // has zoomed in, a finger moves the graph.
+  const fittedScale = fitViewBox(layout.bounds, dimensions.width, dimensions.height).scale;
+  const canPanByTouch = viewBox.scale > fittedScale * 1.01;
 
   return (
     <div className="w-full h-full min-h-0 flex flex-col">
@@ -369,11 +378,12 @@ export function GraphCanvas({
         aria-label="Knowledge graph"
         tabIndex={0}
         className="relative flex-1 min-h-0 w-full bg-[var(--color-surface-alt)] overflow-hidden cursor-grab active:cursor-grabbing focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-primary)]"
-        onMouseDown={handleMouseDown}
+        onPointerDown={handlePointerDown}
+        style={{ touchAction: canPanByTouch ? "none" : "auto" }}
         onKeyDown={handleCanvasKeyDown}
       >
         <svg
-          className="w-full h-full block"
+          className="absolute inset-0 w-full h-full block"
           viewBox={`${viewBox.x} ${viewBox.y} ${viewWidth} ${viewHeight}`}
         >
           <defs>

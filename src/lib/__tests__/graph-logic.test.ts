@@ -6,6 +6,8 @@ import {
   panByScreenDelta,
   zoomAroundCentre,
   revealPointInView,
+  revealPointReadably,
+  GRAPH_READABLE_SCALE,
   preserveViewCentre,
   GRAPH_MIN_SCALE,
   GRAPH_MAX_SCALE,
@@ -108,6 +110,19 @@ describe("Graph Utils", () => {
       const farAbove = { x: 110, y: -500 };
       const revealedTop = revealPointInView(view, 400, 300, farAbove, 40);
       expect((farAbove.y - revealedTop.y) * revealedTop.scale).toBeCloseTo(40, 9);
+    });
+
+    it("zooms to a readable scale around the point only when labels are too small", () => {
+      const point = { x: 1000, y: 20 };
+      const small = { x: 0, y: 0, scale: 0.3 };
+      const readable = revealPointReadably(small, 400, 300, point, 40);
+      expect(readable.scale).toBe(GRAPH_READABLE_SCALE);
+      expect((point.x - readable.x) * readable.scale).toBeCloseTo(200, 9);
+      expect((point.y - readable.y) * readable.scale).toBeCloseTo(150, 9);
+      expect(revealPointReadably(view, 400, 300, point, 40)).toEqual(
+        revealPointInView(view, 400, 300, point, 40),
+      );
+      expect(revealPointReadably(small, 0, 0, point, 40)).toBe(small);
     });
 
     it("keeps the same world centre when a resized viewport was already moved by the reader", () => {

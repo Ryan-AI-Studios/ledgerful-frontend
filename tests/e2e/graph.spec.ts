@@ -756,6 +756,95 @@ test.describe("graph layout and controls", () => {
     await expectGraphInsideCanvas(page);
   });
 
+  test("keeps the drawing area at its own height at every width", async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 600 });
+    await openGraph(page, sevenNodeGraph());
+    const canvas = page.getByRole("group", { name: "Knowledge graph" });
+    for (const [width, tallest] of [[375, 320], [640, 420], [900, 420], [1023, 420]]) {
+      await page.setViewportSize({ width, height: 600 });
+      await expect.poll(async () => (await canvas.boundingBox())!.height).toBeLessThanOrEqual(tallest);
+      expect((await canvas.boundingBox())!.height).toBeGreaterThan(200);
+      await expectGraphInsideCanvas(page);
+    }
+  });
+
+  test("draws a node without a risk level with a visible border", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, sevenNodeGraph());
+    const ratio = await nodeShapeLocator(page, "file:README.md").evaluate((shape) => {
+      const luminance = (color: string) => {
+        const context = document.createElement("canvas").getContext("2d")!;
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data)
+          .slice(0, 3)
+          .map((value) => value / 255)
+          .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const area = shape.closest('[role="group"]')!;
+      const border = luminance(getComputedStyle(shape).stroke);
+      const behind = luminance(getComputedStyle(area).backgroundColor);
+      return (Math.max(border, behind) + 0.05) / (Math.min(border, behind) + 0.05);
+    });
+    expect(ratio).toBeGreaterThanOrEqual(3);
+  });
+
+  test("a search match in a large graph is shown at a readable size", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const graph = twoHundredGraph();
+    await openGraph(page, graph);
+    const before = await readViewState(page);
+    expect(before.scale).toBeLessThan(0.5);
+    const target = graph.nodes[150];
+    const search = page.getByRole("searchbox", { name: "Search files and changes" });
+    await search.fill(target.id);
+    await expect.poll(async () => (await readViewState(page)).scale).toBeCloseTo(0.9, 2);
+    const area = (await page.getByRole("group", { name: "Knowledge graph" }).boundingBox())!;
+    const shape = (await nodeShapeLocator(page, target.id).boundingBox())!;
+    expect(shape.x).toBeGreaterThan(area.x);
+    expect(shape.x + shape.width).toBeLessThan(area.x + area.width);
+    expect(shape.y).toBeGreaterThan(area.y);
+    expect(shape.y + shape.height).toBeLessThan(area.y + area.height);
+    await search.fill("");
+    await expect.poll(async () => (await readViewState(page)).scale).toBeCloseTo(before.scale, 5);
+  });
+
+  test("a finger scrolls the page until the reader zooms in, then moves the graph", async ({ browser }) => {
+    const context = await browser.newContext({
+      hasTouch: true,
+      isMobile: true,
+      viewport: { width: 375, height: 600 },
+    });
+    try {
+      const page = await context.newPage();
+      await openGraph(page, sevenNodeGraph());
+      const area = page.getByRole("group", { name: "Knowledge graph" });
+      await expect(area).toHaveCSS("touch-action", "auto");
+      await page.getByRole("button", { name: "Zoom in" }).tap();
+      await page.getByRole("button", { name: "Zoom in" }).tap();
+      await expect(area).toHaveCSS("touch-action", "none");
+      await area.scrollIntoViewIfNeeded();
+      const before = await readViewState(page);
+      const box = (await area.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const session = await context.newCDPSession(page);
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      for (let step = 1; step <= 6; step++) {
+        await session.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x: x + step * 10, y: y + step * 5 }],
+        });
+      }
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await expect.poll(async () => (await readViewState(page)).centerX).toBeLessThan(before.centerX - 10);
+      await expect(page.locator('[data-node-id][aria-pressed="true"]')).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+
   test("wheel zoom stops page scrolling and changes scale both ways", async ({ page }) => {
     await page.setViewportSize({ width: 900, height: 600 });
     await openGraph(page, sevenNodeGraph());

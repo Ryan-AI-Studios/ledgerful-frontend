@@ -144,7 +144,7 @@ export default function GraphPage() {
         </div>
 
         <div className="flex flex-col lg:flex-row lg:items-start gap-4">
-          <div className="relative flex-1 h-[320px] sm:h-[420px] lg:h-[calc(100vh-360px)] lg:min-h-[360px] bg-[var(--color-surface-alt)] border border-[var(--color-border)] rounded-lg overflow-hidden">
+          <div className="relative w-full shrink-0 lg:w-auto lg:min-w-0 lg:flex-1 h-[320px] sm:h-[420px] lg:h-[calc(100vh-360px)] lg:min-h-[360px] bg-[var(--color-surface-alt)] border border-[var(--color-border)] rounded-lg overflow-hidden">
             {state.status === "loading" ? (
               <div className="w-full h-full flex items-center justify-center bg-black/20 animate-pulse motion-reduce:animate-none">
                 <div className="text-gray-500">Loading knowledge graph...</div>
@@ -200,7 +200,7 @@ export default function GraphPage() {
                 cy="8"
                 r="5"
                 fill="var(--color-surface-raised, #374151)"
-                stroke="var(--color-border-muted, #9ca3af)"
+                stroke="var(--color-text-muted, #9ca3af)"
                 strokeWidth="1.5"
               />
             </svg>
@@ -215,7 +215,7 @@ export default function GraphPage() {
                 height="11"
                 rx="2"
                 fill="var(--color-surface-raised, #374151)"
-                stroke="var(--color-border-muted, #9ca3af)"
+                stroke="var(--color-text-muted, #9ca3af)"
                 strokeWidth="1.5"
               />
             </svg>
@@ -226,7 +226,7 @@ export default function GraphPage() {
               <polygon
                 points="8,1 15,8 8,15 1,8"
                 fill="var(--color-accent)"
-                stroke="var(--color-border-muted, #9ca3af)"
+                stroke="var(--color-text-muted, #9ca3af)"
                 strokeWidth="1.5"
               />
             </svg>
@@ -252,10 +252,11 @@ export default function GraphPage() {
             </svg>
             <span>Dashed line: changed or AI edited</span>
           </div>
+          <span>Border color: risk level, named in the node details</span>
         </div>
 
         <div className="text-xs text-[var(--color-text-muted)]">
-          Use the mouse wheel or + and - keys to zoom, drag to pan, or press Tab to move between nodes. Arrow keys pan when the canvas has focus. Select a node to see details.
+          Use the mouse wheel or + and - keys to zoom, drag to pan, or press Tab to move between nodes. Arrow keys pan when the canvas has focus. Select a node to see details. On a touch screen, zoom in first, then drag to pan.
         </div>
       </div>
     </PageLayout>

@@ -126,6 +126,31 @@ export function revealPointInView(
   return { x: nextX, y: nextY, scale: viewBox.scale };
 }
 
+/** Below this scale the 10px node labels are too small to read. */
+export const GRAPH_READABLE_SCALE = 0.9;
+
+/**
+ * Bring `point` into view at a scale where its label can be read. A view that is
+ * already readable moves only as far as `revealPointInView` needs.
+ */
+export function revealPointReadably(
+  viewBox: ViewBox,
+  width: number,
+  height: number,
+  point: GraphPoint,
+  margin: number = 48,
+): ViewBox {
+  if (width <= 0 || height <= 0) return viewBox;
+  if (viewBox.scale >= GRAPH_READABLE_SCALE) {
+    return revealPointInView(viewBox, width, height, point, margin);
+  }
+  return {
+    x: point.x - width / (2 * GRAPH_READABLE_SCALE),
+    y: point.y - height / (2 * GRAPH_READABLE_SCALE),
+    scale: GRAPH_READABLE_SCALE,
+  };
+}
+
 /** Keep the same world point at the centre of the viewport when its size changes. */
 export function preserveViewCentre(
   viewBox: ViewBox,

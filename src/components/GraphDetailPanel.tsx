@@ -41,7 +41,11 @@ export function GraphDetailPanel({ node, onClose }: GraphDetailPanelProps) {
       <div className="space-y-4">
         <div className="flex items-center justify-between py-2 border-b border-[var(--color-border-muted)]">
           <span className="text-sm text-[var(--color-text-muted)]">Risk Level</span>
-          {node.riskLevel && <RiskBadge risk={node.riskLevel} />}
+          {node.riskLevel ? (
+            <RiskBadge risk={node.riskLevel} />
+          ) : (
+            <span className="text-sm text-[var(--color-text-secondary)]">Not rated</span>
+          )}
         </div>
 
         <div>
