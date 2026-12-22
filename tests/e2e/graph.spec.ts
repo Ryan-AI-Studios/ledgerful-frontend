@@ -1327,6 +1327,30 @@ test.describe("graph layout and controls", () => {
       .toBeLessThan(1);
   });
 
+  test("a resize leaves the fitted graph alone when a node with a long name has focus", async ({ page }) => {
+    // The height limits the fit, so moving the first row in would push the last row out.
+    await page.setViewportSize({ width: 1500, height: 1200 });
+    const nodes = Array.from({ length: 23 }, (_, index) =>
+      wireNode(
+        `file:n${String(index).padStart(3, "0")}`,
+        index === 0 ? "customerAccountReconciliationService.ts" : `n${index}`,
+        "file",
+        1,
+      ),
+    );
+    await openGraph(page, { nodes, edges: [], truncated: false });
+    const fitted = await readViewState(page);
+    const first = page.locator('[data-node-id="file:n000"]');
+    await first.focus();
+    expect(await readViewState(page)).toEqual(fitted);
+    await page.setViewportSize({ width: 1500, height: 850 });
+    await expect.poll(async () => (await readViewState(page)).scale).toBeLessThan(fitted.scale * 0.95);
+    await expect(first).toBeFocused();
+    await expectGraphInsideCanvas(page);
+    const resized = await readViewState(page);
+    expect(Math.abs(resized.centerX - fitted.centerX) + Math.abs(resized.centerY - fitted.centerY)).toBeLessThan(1);
+  });
+
   test("clearing a search after a resize restores the reader's view around the same centre", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openGraph(page, sevenNodeGraph());
@@ -1344,6 +1368,12 @@ test.describe("graph layout and controls", () => {
     await expect(page.getByTestId("graph-search-status")).toHaveText("1 of 1 matches");
     await page.setViewportSize({ width: 375, height: 812 });
     await expect.poll(async () => (await readViewState(page)).width).toBeLessThan(saved.width * 0.7);
+    // Look elsewhere during the search, so an untouched view is not the saved one.
+    await page.getByRole("group", { name: "Knowledge graph" }).focus();
+    const searched = await readViewState(page);
+    for (let step = 0; step < 4; step++) await page.keyboard.press("ArrowLeft");
+    await expect.poll(async () => Math.abs((await readViewState(page)).centerX - searched.centerX)).toBeGreaterThan(40);
+    await expect.poll(async () => Math.abs((await readViewState(page)).centerX - saved.centerX)).toBeGreaterThan(20);
     await search.fill("");
     await expect.poll(async () => {
       const restored = await readViewState(page);

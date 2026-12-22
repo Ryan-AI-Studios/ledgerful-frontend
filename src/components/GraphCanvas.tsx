@@ -106,7 +106,7 @@ export function GraphCanvas({
     }
   }, [layout]);
 
-  const revealNode = useCallback((node: PositionedGraphNode, margin = FOCUS_REVEAL_MARGIN, afterResize = false) => {
+  const revealNode = useCallback((node: PositionedGraphNode, afterResize = false) => {
     const current = dimensionsRef.current;
     if (current.width <= 0 || current.height <= 0) return;
     setViewBox((prev) => {
@@ -115,7 +115,7 @@ export function GraphCanvas({
         current.width,
         current.height,
         { x: node.x, y: node.y },
-        revealMarginForNode(node, prev.scale, margin, labelRoom),
+        revealMarginForNode(node, prev.scale, FOCUS_REVEAL_MARGIN, labelRoom),
       );
       // A move that only answers a resize is not the reader's own, so fitting goes on.
       if (next !== prev && !afterResize) hasUserAdjustedRef.current = true;
@@ -138,15 +138,17 @@ export function GraphCanvas({
       if (previous.width === width && previous.height === height) return;
       dimensionsRef.current = { width, height };
       setDimensions({ width, height });
-      const refit = !hasUserAdjustedRef.current && !wasSearchActiveRef.current;
-      if (refit) {
-        setViewBox(fitViewBox(layout.bounds, width, height, GRAPH_MIN_SCALE, GRAPH_MAX_SCALE));
+      if (!hasUserAdjustedRef.current && !wasSearchActiveRef.current) {
+        const fitted = fitViewBox(layout.bounds, width, height, GRAPH_MIN_SCALE, GRAPH_MAX_SCALE);
+        setViewBox(fitted);
+        // The whole graph is in view, the focused node with it.
+        if (layout.bounds.width * fitted.scale <= width + 1 && layout.bounds.height * fitted.scale <= height + 1) return;
       } else if (previous.width > 0 && previous.height > 0) {
         setViewBox((prev) => preserveViewCentre(prev, previous.width, previous.height, width, height));
       }
       // Opening the details panel narrows the drawing area. Keep the focused node in it.
       const focused = focusedNodeIdRef.current === null ? undefined : nodeById.get(focusedNodeIdRef.current);
-      if (focused) revealNode(focused, refit ? 0 : FOCUS_REVEAL_MARGIN, true);
+      if (focused) revealNode(focused, true);
     };
 
     applySize(container.clientWidth, container.clientHeight);
