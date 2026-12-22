@@ -14,6 +14,7 @@ import {
   NODE_SHAPE_HALF,
 } from "@/lib/graph-layout";
 import {
+  type SideRoom,
   type ViewBox,
   GRAPH_MIN_SCALE,
   GRAPH_MAX_SCALE,
@@ -21,6 +22,7 @@ import {
   fitViewBox,
   panByScreenDelta,
   preserveViewCentre,
+  keepPointInView,
   revealPointInView,
   revealPointReadably,
   zoomAroundCentre,
@@ -53,22 +55,18 @@ function revealMarginForNode(node: PositionedGraphNode, scale: number, baseMargi
 }
 
 /** The drawn size of a focused node around its centre in CSS pixels: ring and label, nothing more. */
-function focusedNodeRoom(node: PositionedGraphNode, scale: number, labelRoom: number): { x: number; top: number; bottom: number } {
+function focusedNodeRoom(node: PositionedGraphNode, scale: number, labelRoom: number): SideRoom {
   const ring = NODE_SHAPE_HALF + 10;
   const size = graphLabelSize(scale, labelRoom);
   const labelHalfWidth = (shortenGraphLabel(node.label, size.maxChars).length * size.charWidth) / 2;
+  const side = Math.max(ring, labelHalfWidth) * scale;
   return {
-    x: Math.max(ring, labelHalfWidth) * scale,
+    left: side,
+    right: side,
     top: ring * scale,
-    bottom: Math.max(ring, size.y + 2) * scale,
+    // The label's baseline, plus the part of its letters and outline below that.
+    bottom: Math.max(ring, size.y + size.fontSize * 0.4) * scale,
   };
-}
-
-/** Whether the centre of a node lies inside the drawing area. */
-function isInView(node: PositionedGraphNode, view: ViewBox, size: { width: number; height: number }): boolean {
-  const x = (node.x - view.x) * view.scale;
-  const y = (node.y - view.y) * view.scale;
-  return x >= 0 && x <= size.width && y >= 0 && y <= size.height;
 }
 
 /** A finger scrolls the page while the whole graph is in view, and moves the graph once the reader has zoomed in. */
@@ -125,7 +123,7 @@ export function GraphCanvas({
     }
   }, [layout]);
 
-  const revealNode = useCallback((node: PositionedGraphNode, afterResize = false) => {
+  const revealNode = useCallback((node: PositionedGraphNode) => {
     const current = dimensionsRef.current;
     if (current.width <= 0 || current.height <= 0) return;
     setViewBox((prev) => {
@@ -134,13 +132,9 @@ export function GraphCanvas({
         current.width,
         current.height,
         { x: node.x, y: node.y },
-        // After a resize a node that is still fully drawn stays where it is, so no other node moves out.
-        afterResize
-          ? focusedNodeRoom(node, prev.scale, labelRoom)
-          : revealMarginForNode(node, prev.scale, FOCUS_REVEAL_MARGIN, labelRoom),
+        revealMarginForNode(node, prev.scale, FOCUS_REVEAL_MARGIN, labelRoom),
       );
-      // A move that only answers a resize is not the reader's own, so fitting goes on.
-      if (next !== prev && !afterResize) hasUserAdjustedRef.current = true;
+      if (next !== prev) hasUserAdjustedRef.current = true;
       return next;
     });
   }, [labelRoom]);
@@ -158,21 +152,27 @@ export function GraphCanvas({
       const height = Math.max(1, Math.round(rawHeight));
       const previous = dimensionsRef.current;
       if (previous.width === width && previous.height === height) return;
+      // Opening the details panel narrows the drawing area. Keep the focused node in it.
+      // This move is not the reader's own, so a view that was fitted goes on being fitted.
       const focused = focusedNodeIdRef.current === null ? undefined : nodeById.get(focusedNodeIdRef.current);
-      const wasInView = focused !== undefined && isInView(focused, viewBoxRef.current, previous);
+      const keepFocused = (before: ViewBox, after: ViewBox) =>
+        focused && previous.width > 0 && previous.height > 0
+          ? keepPointInView(before, previous.width, previous.height, after, width, height, focused,
+              focusedNodeRoom(focused, after.scale, labelRoom))
+          : after;
       dimensionsRef.current = { width, height };
       setDimensions({ width, height });
       if (!hasUserAdjustedRef.current && !wasSearchActiveRef.current) {
         const fitted = fitViewBox(layout.bounds, width, height, GRAPH_MIN_SCALE, GRAPH_MAX_SCALE);
-        setViewBox(fitted);
-        // The whole graph is in view, the focused node with it.
-        if (layout.bounds.width * fitted.scale <= width + 1 && layout.bounds.height * fitted.scale <= height + 1) return;
+        // When the whole graph is in view, the focused node is too.
+        const showsAll =
+          layout.bounds.width * fitted.scale <= width + 1 && layout.bounds.height * fitted.scale <= height + 1;
+        setViewBox((prev) => (showsAll ? fitted : keepFocused(prev, fitted)));
       } else if (previous.width > 0 && previous.height > 0) {
-        setViewBox((prev) => preserveViewCentre(prev, previous.width, previous.height, width, height));
+        setViewBox((prev) =>
+          keepFocused(prev, preserveViewCentre(prev, previous.width, previous.height, width, height)),
+        );
       }
-      // Opening the details panel narrows the drawing area. Keep the focused node in it.
-      // A node the reader had already moved out of view stays where they left it.
-      if (focused && wasInView) revealNode(focused, true);
     };
 
     applySize(container.clientWidth, container.clientHeight);
@@ -183,7 +183,7 @@ export function GraphCanvas({
     });
     observer.observe(container);
     return () => observer.disconnect();
-  }, [layout.bounds, nodeById, revealNode]);
+  }, [layout.bounds, nodeById, labelRoom]);
 
   // Non-passive wheel handler so zooming the graph can stop the page scrolling.
   useEffect(() => {

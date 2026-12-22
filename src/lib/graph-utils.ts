@@ -93,34 +93,46 @@ export function zoomAroundCentre(
   return calculateZoom(viewBox, direction, width / 2, height / 2, minScale, maxScale);
 }
 
+/** Room to keep around a point, in CSS pixels. */
+export interface SideRoom {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** Each side keeps its own room while both fit; otherwise the point stays inside. */
+function fitRoom(first: number, second: number, length: number): [number, number] {
+  if (first + second <= length) return [first, second];
+  return [Math.min(first, length / 2), Math.min(second, length / 2)];
+}
+
 /**
  * Shift the viewport just enough to bring `point` inside the visible area with
- * `margin` CSS pixels on every side, or `x` to the left and right, `top` above and
- * `bottom` below. An already visible point leaves the view untouched.
+ * `margin` CSS pixels on every side, or its own room on each side. An already
+ * visible point leaves the view untouched.
  */
 export function revealPointInView(
   viewBox: ViewBox,
   width: number,
   height: number,
   point: GraphPoint,
-  margin: number | { x: number; top: number; bottom: number } = 48,
+  margin: number | SideRoom = 48,
 ): ViewBox {
   if (width <= 0 || height <= 0) return viewBox;
   const scale = viewBox.scale || 1;
-  const room = typeof margin === "number" ? { x: margin, top: margin, bottom: margin } : margin;
-  const horizontalMargin = Math.min(room.x, width / 2);
-  // Each side keeps its own room while both fit; otherwise the point stays inside.
-  const fits = room.top + room.bottom <= height;
-  const topMargin = fits ? room.top : Math.min(room.top, height / 2);
-  const bottomMargin = fits ? room.bottom : Math.min(room.bottom, height / 2);
+  const room =
+    typeof margin === "number" ? { left: margin, right: margin, top: margin, bottom: margin } : margin;
+  const [leftMargin, rightMargin] = fitRoom(room.left, room.right, width);
+  const [topMargin, bottomMargin] = fitRoom(room.top, room.bottom, height);
   const screenX = (point.x - viewBox.x) * scale;
   const screenY = (point.y - viewBox.y) * scale;
   let nextX = viewBox.x;
   let nextY = viewBox.y;
-  if (screenX < horizontalMargin) {
-    nextX = point.x - horizontalMargin / scale;
-  } else if (screenX > width - horizontalMargin) {
-    nextX = point.x - (width - horizontalMargin) / scale;
+  if (screenX < leftMargin) {
+    nextX = point.x - leftMargin / scale;
+  } else if (screenX > width - rightMargin) {
+    nextX = point.x - (width - rightMargin) / scale;
   }
   if (screenY < topMargin) {
     nextY = point.y - topMargin / scale;
@@ -129,6 +141,34 @@ export function revealPointInView(
   }
   if (nextX === viewBox.x && nextY === viewBox.y) return viewBox;
   return { x: nextX, y: nextY, scale: viewBox.scale };
+}
+
+/**
+ * After a resize, undo only what the resize took from a point that was in view:
+ * it gets back at most `room`, and never more than it had before. A point that
+ * the reader had moved out of view stays where they left it.
+ */
+export function keepPointInView(
+  before: ViewBox,
+  beforeWidth: number,
+  beforeHeight: number,
+  after: ViewBox,
+  width: number,
+  height: number,
+  point: GraphPoint,
+  room: SideRoom,
+): ViewBox {
+  const left = (point.x - before.x) * before.scale;
+  const top = (point.y - before.y) * before.scale;
+  const right = beforeWidth - left;
+  const bottom = beforeHeight - top;
+  if (left < 0 || right < 0 || top < 0 || bottom < 0) return after;
+  return revealPointInView(after, width, height, point, {
+    left: Math.min(room.left, left),
+    right: Math.min(room.right, right),
+    top: Math.min(room.top, top),
+    bottom: Math.min(room.bottom, bottom),
+  });
 }
 
 /** Below this scale the 10px node labels are too small to read. */

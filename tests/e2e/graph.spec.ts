@@ -1319,6 +1319,14 @@ test.describe("graph layout and controls", () => {
     await canvas.focus();
     await page.setViewportSize({ width: 1100, height: 1200 });
     await expect.poll(async () => (await readViewState(page)).scale).toBeLessThan(withDetails.scale * 0.95);
+    // The drawing has taken the new size; the old one squeezed would have a lower height.
+    const drawn = (await canvas.locator("svg").first().boundingBox())!;
+    await expect
+      .poll(async () => {
+        const view = await readViewState(page);
+        return Math.abs(view.height * view.scale - drawn.height);
+      })
+      .toBeLessThan(3);
     await expect
       .poll(async () => {
         const view = await readViewState(page);
@@ -1402,6 +1410,46 @@ test.describe("graph layout and controls", () => {
     const zoomed = await readViewState(page);
     await page.setViewportSize({ width: 1200, height: 900 });
     await expect.poll(async () => (await readViewState(page)).width).toBeLessThan(zoomed.width - 5);
+    expect(Math.abs((await readViewState(page)).centerX - zoomed.centerX)).toBeLessThan(1);
+  });
+
+  test("widening the window step by step does not pull the view to a focused node", async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 900 });
+    await openGraph(page, {
+      nodes: ["a.ts", "b.ts", "c.ts"].map((name) => wireNode(`file:${name}`, name, "file", 1)),
+      edges: [],
+      truncated: false,
+    });
+    const canvas = page.getByRole("group", { name: "Knowledge graph" });
+    const focusedShape = nodeShapeLocator(page, "file:a.ts");
+    // How far the centre of the focused node is inside the left edge.
+    const inside = async () => {
+      const shape = (await focusedShape.boundingBox())!;
+      return shape.x + shape.width / 2 - (await canvas.boundingBox())!.x;
+    };
+    await page.locator('[data-node-id="file:a.ts"]').focus();
+    const target = (await nodeShapeLocator(page, "file:c.ts").boundingBox())!;
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2);
+    for (let step = 0; step < 30 && (await inside()) > 0; step++) {
+      const before = (await readViewState(page)).scale;
+      await page.mouse.wheel(0, -120);
+      await expect.poll(async () => (await readViewState(page)).scale).toBeGreaterThan(before);
+    }
+    expect(await inside()).toBeLessThan(0);
+    const zoomed = await readViewState(page);
+    // Dragging the window wider brings the centre of the node just back into the area.
+    for (let width = 920; width <= 1200 && (await inside()) < 15; width += 20) {
+      const before = (await canvas.boundingBox())!.width;
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(async () => (await canvas.boundingBox())!.width).toBeGreaterThan(before + 1);
+      await expect
+        .poll(async () => {
+          const view = await readViewState(page);
+          return Math.abs(view.width * zoomed.scale - (await canvas.boundingBox())!.width);
+        })
+        .toBeLessThan(3);
+    }
+    expect(await inside()).toBeGreaterThan(0);
     expect(Math.abs((await readViewState(page)).centerX - zoomed.centerX)).toBeLessThan(1);
   });
 
