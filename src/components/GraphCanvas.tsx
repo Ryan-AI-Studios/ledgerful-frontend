@@ -100,6 +100,7 @@ export function GraphCanvas({
     moved: boolean;
   } | null>(null);
   const suppressClickRef = useRef(false);
+  const mousePressRef = useRef(false);
   const preSearchRef = useRef<{ view: ViewBox; adjusted: boolean; width: number; height: number } | null>(null);
   const focusedNodeIdRef = useRef<string | null>(null);
   const wasSearchActiveRef = useRef(false);
@@ -496,12 +497,19 @@ export function GraphCanvas({
                 aria-label={node.label}
                 aria-pressed={isSelected}
                 aria-current={isActiveMatch ? "true" : undefined}
-                onFocus={(event) => {
+                onMouseDown={() => {
+                  // The focus that this press causes comes before the timer.
+                  mousePressRef.current = true;
+                  window.setTimeout(() => {
+                    mousePressRef.current = false;
+                  }, 0);
+                }}
+                onFocus={() => {
                   focusedNodeIdRef.current = node.id;
                   setFocusedNodeId(node.id);
-                  // A mouse press focuses too. Moving the node then would take it from
-                  // under the pointer before the click; the click itself reveals it.
-                  if (event.currentTarget.matches(":focus-visible")) revealNode(node);
+                  // Moving the node now would take it from under the pointer before the
+                  // click; the click itself reveals it.
+                  if (!mousePressRef.current) revealNode(node);
                 }}
                 onBlur={() => {
                   if (focusedNodeIdRef.current === node.id) focusedNodeIdRef.current = null;

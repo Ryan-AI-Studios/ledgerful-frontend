@@ -1422,7 +1422,13 @@ test.describe("graph layout and controls", () => {
     await page.mouse.up();
     await expect(node).toHaveAttribute("aria-pressed", "true");
     // The click then brings the whole node into view.
-    await expect.poll(async () => (await centre()).x - area.x).toBeGreaterThan(40);
+    await expect
+      .poll(async () => {
+        const label = (await readLabelBoxes(page)).find((box) => box.id === id)!;
+        const ring = (await node.locator('[data-focus-ring="true"]').boundingBox())!;
+        return Math.min(label.x, ring.x) - area.x;
+      })
+      .toBeGreaterThanOrEqual(-1);
   });
 
   test("a resize leaves the fitted graph alone when a node with a long name has focus", async ({ page }) => {
