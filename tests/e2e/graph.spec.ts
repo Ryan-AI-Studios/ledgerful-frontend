@@ -1431,6 +1431,56 @@ test.describe("graph layout and controls", () => {
       .toBeGreaterThanOrEqual(-1);
   });
 
+  test("clicking a clipped node when zoomed in keeps the rest of it in view", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, sevenNodeGraph());
+    const canvas = page.getByRole("group", { name: "Knowledge graph" });
+    const id = "file:src/app.ts";
+    const node = page.locator(`[data-node-id="${id}"]`);
+    for (let press = 0; press < 12; press++) await page.getByRole("button", { name: "Zoom in" }).click();
+    await node.focus();
+    const area = (await canvas.boundingBox())!;
+    const centre = async () => {
+      const box = (await nodeShapeLocator(page, id).boundingBox())!;
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    // The ring is cut at the left; the label just fits above the bottom edge.
+    const target = { x: area.x + 50, y: area.y + area.height - 185 };
+    const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+    for (let drag = 0; drag < 20; drag++) {
+      const now = await centre();
+      const dx = Math.max(-200, Math.min(200, target.x - now.x));
+      const dy = Math.max(-100, Math.min(100, target.y - now.y));
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) break;
+      await page.mouse.move(middle.x, middle.y);
+      await page.mouse.down();
+      // Pass the drag threshold first, also for a short last step.
+      await page.mouse.move(middle.x + 20, middle.y + 20);
+      await page.mouse.move(middle.x + dx, middle.y + dy);
+      await page.mouse.up();
+    }
+    const before = await centre();
+    expect(Math.abs(before.x - target.x)).toBeLessThan(2);
+    expect(Math.abs(before.y - target.y)).toBeLessThan(2);
+
+    await page.mouse.click(before.x, before.y);
+    await expect(node).toHaveAttribute("aria-pressed", "true");
+    const gaps = async () => {
+      const box = (await canvas.boundingBox())!;
+      const label = (await readLabelBoxes(page)).find((candidate) => candidate.id === id)!;
+      const ring = (await node.locator('[data-focus-ring="true"]').boundingBox())!;
+      return Math.min(
+        Math.min(label.x, ring.x) - box.x,
+        ring.y - box.y,
+        box.x + box.width - Math.max(label.right, ring.x + ring.width),
+        box.y + box.height - Math.max(label.bottom, ring.y + ring.height),
+      );
+    };
+    // The label box includes empty space below its letters.
+    await expect.poll(gaps).toBeGreaterThanOrEqual(-8);
+    expect(Math.abs((await centre()).y - before.y)).toBeLessThan(1);
+  });
+
   test("a resize leaves the fitted graph alone when a node with a long name has focus", async ({ page }) => {
     // The height limits the fit, so moving the first row in would push the last row out.
     await page.setViewportSize({ width: 1500, height: 1200 });

@@ -101,10 +101,13 @@ export interface SideRoom {
   bottom: number;
 }
 
-/** Each side keeps its own room while both fit; otherwise the point stays inside. */
+/** Each side keeps its own room while both fit. Otherwise the smaller side is served first and the other gets the rest. */
 function fitRoom(first: number, second: number, length: number): [number, number] {
   if (first + second <= length) return [first, second];
-  return [Math.min(first, length / 2), Math.min(second, length / 2)];
+  const half = length / 2;
+  if (first <= half) return [first, length - first];
+  if (second <= half) return [length - second, second];
+  return [half, half];
 }
 
 /**
@@ -183,7 +186,7 @@ export function revealPointReadably(
   width: number,
   height: number,
   point: GraphPoint,
-  margin: number = 48,
+  margin: number | SideRoom = 48,
 ): ViewBox {
   if (width <= 0 || height <= 0) return viewBox;
   if (viewBox.scale >= GRAPH_READABLE_SCALE) {

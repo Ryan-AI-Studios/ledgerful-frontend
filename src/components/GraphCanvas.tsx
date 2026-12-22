@@ -40,20 +40,7 @@ interface GraphCanvasProps {
 
 const DRAG_THRESHOLD = 4;
 const KEY_PAN_STEP = 24;
-const FOCUS_REVEAL_MARGIN = 64;
 const SEARCH_REVEAL_MARGIN = 64;
-
-function revealMarginForNode(node: PositionedGraphNode, scale: number, baseMargin: number, labelRoom: number): number {
-  const size = graphLabelSize(scale, labelRoom);
-  const visibleLabel = shortenGraphLabel(node.label, size.maxChars);
-  const labelHalfWidth = (graphLabelColumns(visibleLabel) * size.charWidth) / 2;
-  const worldExtent = Math.max(
-    NODE_SHAPE_HALF + 10,
-    labelHalfWidth + 8,
-    size.y + size.fontSize + 2, // label baseline plus text height
-  );
-  return Math.max(baseMargin, worldExtent * scale);
-}
 
 /** The drawn size of a focused node around its centre in CSS pixels: ring and label, nothing more. */
 function focusedNodeRoom(node: PositionedGraphNode, scale: number, labelRoom: number): SideRoom {
@@ -67,6 +54,17 @@ function focusedNodeRoom(node: PositionedGraphNode, scale: number, labelRoom: nu
     top: ring * scale,
     // The label's baseline, plus the part of its letters and outline below that.
     bottom: Math.max(ring, size.y + size.fontSize * 0.25 + LABEL_HALO_WIDTH / 2) * scale,
+  };
+}
+
+/** Room for a search match: the drawn node, and at least the search margin on each side. */
+function searchMatchRoom(node: PositionedGraphNode, scale: number, labelRoom: number): SideRoom {
+  const room = focusedNodeRoom(node, scale, labelRoom);
+  return {
+    left: Math.max(SEARCH_REVEAL_MARGIN, room.left),
+    right: Math.max(SEARCH_REVEAL_MARGIN, room.right),
+    top: Math.max(SEARCH_REVEAL_MARGIN, room.top),
+    bottom: Math.max(SEARCH_REVEAL_MARGIN, room.bottom),
   };
 }
 
@@ -133,13 +131,10 @@ export function GraphCanvas({
   const revealNode = useCallback((node: PositionedGraphNode) => {
     const current = dimensionsRef.current;
     if (current.width <= 0 || current.height <= 0) return;
-    setViewBox((prev) => {
-      const reveal = (margin: number | SideRoom) =>
-        revealPointInView(prev, current.width, current.height, { x: node.x, y: node.y }, margin);
-      // Moving a node that is already whole would push others out of a fitted graph.
-      if (reveal(focusedNodeRoom(node, prev.scale, labelRoom)) === prev) return prev;
-      return reveal(revealMarginForNode(node, prev.scale, FOCUS_REVEAL_MARGIN, labelRoom));
-    });
+    // Only as far as the node needs: more would push others out of view.
+    setViewBox((prev) =>
+      revealPointInView(prev, current.width, current.height, node, focusedNodeRoom(node, prev.scale, labelRoom)),
+    );
   }, [labelRoom]);
 
   // Measure the drawing area with ResizeObserver. Before the reader pans or zooms,
@@ -158,7 +153,7 @@ export function GraphCanvas({
       // Opening the details panel narrows the drawing area. Keep the focused node in it,
       // or the current search match while the reader is still in the search box.
       // This move is not the reader's own, so a view that was fitted goes on being fitted.
-      const inSearchBox = document.activeElement instanceof HTMLInputElement;
+      const inSearchBox = document.activeElement?.getAttribute("type") === "search";
       const keptId = focusedNodeIdRef.current ?? (inSearchBox ? activeMatchIdRef.current : null);
       const focused = keptId === null ? undefined : nodeById.get(keptId);
       const keepFocused = (before: ViewBox, after: ViewBox) =>
@@ -292,13 +287,14 @@ export function GraphCanvas({
         current.width,
         current.height,
         { x: node.x, y: node.y },
-        revealMarginForNode(node, prev.scale, SEARCH_REVEAL_MARGIN, labelRoom),
+        searchMatchRoom(node, prev.scale, labelRoom),
       ),
     );
   }, [searchActive, activeMatchId, nodeById, labelRoom]);
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || !event.isPrimary) return;
+    suppressClickRef.current = false;
     const { width, height } = dimensionsRef.current;
     if (event.pointerType === "touch" && !isZoomedIn(layout.bounds, viewBox.scale, width, height)) return;
     dragRef.current = {

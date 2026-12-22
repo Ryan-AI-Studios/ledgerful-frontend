@@ -120,6 +120,9 @@ describe("Graph Utils", () => {
       // Too tall for the area: the point itself stays inside.
       const tall = revealPointInView(view, 400, 300, centred, { left: 20, right: 20, top: 200, bottom: 200 });
       expect((centred.y - tall.y) * tall.scale).toBeCloseTo(150, 9);
+      // Too tall for both: the smaller side is whole, the other gets what is left.
+      const uneven = revealPointInView(view, 400, 300, centred, { left: 20, right: 20, top: 100, bottom: 260 });
+      expect((centred.y - uneven.y) * uneven.scale).toBeCloseTo(100, 9);
     });
 
     it("gives a point back only what a resize took from it", () => {

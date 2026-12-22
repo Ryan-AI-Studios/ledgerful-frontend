@@ -818,7 +818,7 @@ describe("visible labels and reading order", () => {
     const rocket = shortenGraphLabel("abcdefghijklmn🚀-customer-account-service.ts");
     expect(rocket.isWellFormed()).toBe(true);
     expect(graphLabelColumns(rocket)).toBeLessThanOrEqual(MAX_LABEL_CHARS);
-    const tail = shortenGraphLabel("customer-account-service-file-🚀abcdefghijklmno.ts");
+    const tail = shortenGraphLabel("customer-account-service-file-🚀abcdefghijklmn.ts");
     expect(tail.isWellFormed()).toBe(true);
 
     expect(graphLabelColumns("漢字.ts")).toBe(7);
@@ -829,6 +829,8 @@ describe("visible labels and reading order", () => {
     expect(graphLabelColumns(wide)).toBeGreaterThan(MAX_LABEL_CHARS - 4);
     expect(estimateGraphLabelWidth("漢字")).toBe(24);
     expect(graphLabelColumns("価格︐設定.ts")).toBe(13);
+    expect(graphLabelColumns("価格\u2329設定.ts")).toBe(13);
+    expect(graphLabelColumns("⌚⭐")).toBe(4);
 
     // An accent stays with its letter, and a joined emoji is one character.
     expect(shortenGraphLabel("漢abcdefghijkle\u0301-customer-account-service.ts")).not.toMatch(/e…/);

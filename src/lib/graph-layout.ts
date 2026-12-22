@@ -288,13 +288,13 @@ function makeBounds(points: Point[]): GraphLayoutBounds {
 
 /** Characters that take the room of two Latin letters: East Asian scripts, full-width forms and emoji. */
 const WIDE_CHARACTER =
-  /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{1F000}-\u{1FAFF}\u{20000}-\u{3FFFD}]/u;
+  /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u2329\u232A\u{16FE0}-\u{1B2FF}\u{1F000}-\u{1FAFF}\p{Emoji_Presentation}\u{20000}-\u{3FFFD}]/u;
 const PLAIN_TEXT = /^[\x20-\x7E\u2026]*$/;
 
 const graphemes =
   typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter("en", { granularity: "grapheme" }) : null;
 
-/** What a reader sees as one character: a letter with its accents, or a whole emoji. */
+/** What a reader sees as one character: a letter with its accents, or a whole emoji. Browsers without `Segmenter` get code points. */
 function splitCharacters(text: string): string[] {
   if (!graphemes || PLAIN_TEXT.test(text)) return Array.from(text);
   return Array.from(graphemes.segment(text), (part) => part.segment);
