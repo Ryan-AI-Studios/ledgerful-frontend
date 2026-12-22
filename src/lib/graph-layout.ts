@@ -79,8 +79,6 @@ const MAX_ABS_COORD = 1e9;
  */
 const MAX_SUPPLIED_WIDTH = 2840;
 const MAX_SUPPLIED_HEIGHT = 2700;
-/** Rows times columns of node centres. Scattered positions make the grid that links follow too slow to search. */
-const MAX_SUPPLIED_GRID = 1024;
 
 /** Node glyph size shared with the canvas and tests: circles r=12, change squares 24x24. */
 export const NODE_SHAPE_HALF = 12;
@@ -134,9 +132,7 @@ function suppliedPositions(nodes: GraphNode[]): Map<string, Point> | null {
     positions.set(node.id, { x: node.x, y: node.y });
   }
   const bounds = makeBounds([...positions.values()]);
-  const columns = new Set([...positions.values()].map((point) => point.x)).size;
-  const rows = new Set([...positions.values()].map((point) => point.y)).size;
-  return fitsLowestZoom(bounds) && columns * rows <= MAX_SUPPLIED_GRID ? positions : null;
+  return fitsLowestZoom(bounds) ? positions : null;
 }
 
 function fitsLowestZoom(bounds: GraphLayoutBounds): boolean {
@@ -553,44 +549,31 @@ interface Lattice {
    * (expanded by the link clearance). Only built for compact lattices so the
    * 200-node star and cycle stay fast; undefined means check obstacles directly.
    */
-  segmentHits?: Map<string, string[]>;
+  segmentHits: Map<string, string[]>;
 }
 
+/** Which nodes each stretch of the grid touches. Looks only at the stretches near each node. */
 function buildSegmentHits(lattice: Lattice, nodes: PositionedGraphNode[]): Map<string, string[]> {
   const hits = new Map<string, string[]>();
-  const { xs, ys, nx, ny } = lattice;
-  const obstacleList: Array<Rect & { id: string }> = nodes.map((node) => ({
-    id: node.id,
-    x1: node.x - OBSTACLE_HALF,
-    y1: node.y - OBSTACLE_HALF,
-    x2: node.x + OBSTACLE_HALF,
-    y2: node.y + OBSTACLE_HALF,
-  }));
-  for (let iy = 0; iy < ny; iy++) {
-    const y = ys[iy];
-    for (let ix = 0; ix < nx - 1; ix++) {
-      const x1 = xs[ix];
-      const x2 = xs[ix + 1];
-      const hitIds: string[] = [];
-      for (const rect of obstacleList) {
-        if (y < rect.y1 || y > rect.y2 || x2 < rect.x1 || x1 > rect.x2) continue;
-        hitIds.push(rect.id);
-      }
-      if (hitIds.length > 0) hits.set(horizontalKey(iy, ix), hitIds);
-    }
-  }
-  for (let ix = 0; ix < nx; ix++) {
-    const x = xs[ix];
-    for (let iy = 0; iy < ny - 1; iy++) {
-      const y1 = ys[iy];
-      const y2 = ys[iy + 1];
-      const hitIds: string[] = [];
-      for (const rect of obstacleList) {
-        if (x < rect.x1 || x > rect.x2 || y2 < rect.y1 || y1 > rect.y2) continue;
-        hitIds.push(rect.id);
-      }
-      if (hitIds.length > 0) hits.set(verticalKey(iy, ix), hitIds);
-    }
+  const { xs, ys } = lattice;
+  const add = (key: string, id: string) => {
+    const ids = hits.get(key);
+    if (ids) ids.push(id);
+    else hits.set(key, [id]);
+  };
+  const linesWithin = (lines: number[], centre: number) =>
+    lines.flatMap((line, index) => (Math.abs(line - centre) <= OBSTACLE_HALF ? [index] : []));
+  const gapsTouching = (lines: number[], centre: number) =>
+    lines.flatMap((line, index) =>
+      index + 1 < lines.length && line <= centre + OBSTACLE_HALF && lines[index + 1] >= centre - OBSTACLE_HALF
+        ? [index]
+        : [],
+    );
+  for (const node of nodes) {
+    const rows = linesWithin(ys, node.y);
+    const columns = linesWithin(xs, node.x);
+    for (const ix of gapsTouching(xs, node.x)) for (const iy of rows) add(horizontalKey(iy, ix), node.id);
+    for (const iy of gapsTouching(ys, node.y)) for (const ix of columns) add(verticalKey(iy, ix), node.id);
   }
   return hits;
 }
@@ -624,7 +607,8 @@ function buildLattice(nodes: PositionedGraphNode[]): Lattice {
   cleanXs.forEach((value, index) => xIndex.set(value, index));
   const yIndex = new Map<number, number>();
   cleanYs.forEach((value, index) => yIndex.set(value, index));
-  return { xs: cleanXs, ys: cleanYs, nx: cleanXs.length, ny: cleanYs.length, xIndex, yIndex };
+  const lattice = { xs: cleanXs, ys: cleanYs, nx: cleanXs.length, ny: cleanYs.length, xIndex, yIndex, segmentHits: new Map() };
+  return { ...lattice, segmentHits: buildSegmentHits(lattice, nodes) };
 }
 
 interface HeapEntry {
@@ -690,7 +674,6 @@ function verticalKey(iy: number, ix: number): string {
 function routeOnLattice(
   source: PositionedGraphNode,
   target: PositionedGraphNode,
-  obstacles: Rect[],
   lattice: Lattice,
   avoid: Set<string>,
 ): LatticeRoute | null {
@@ -740,14 +723,8 @@ function routeOnLattice(
     for (const [nix, niy, stepLength, key] of neighbours) {
       const neighbour = niy * nx + nix;
       if (closed[neighbour]) continue;
-      const tx = xs[nix];
-      const ty = ys[niy];
-      if (lattice.segmentHits) {
-        const hitIds = lattice.segmentHits.get(key);
-        if (hitIds && hitIds.some((id) => id !== source.id && id !== target.id)) continue;
-      } else if (!segmentClearsObstacles(cx, cy, tx, ty, obstacles)) {
-        continue;
-      }
+      const hitIds = lattice.segmentHits.get(key);
+      if (hitIds && hitIds.some((id) => id !== source.id && id !== target.id)) continue;
       const stepCost = stepLength + (avoid.has(key) ? DRAG_AVOID_PENALTY : 0);
       const tentative = gScore[current.index] + stepCost;
       if (tentative >= gScore[neighbour]) continue;
@@ -929,9 +906,6 @@ function routeEdges(
 ): Pick<GraphLayout, "edges" | "undrawnEdges"> {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const lattice = buildLattice(nodes);
-  if (lattice.nx * lattice.ny <= 4096) {
-    lattice.segmentHits = buildSegmentHits(lattice, nodes);
-  }
 
   const pairKey = (edge: GraphEdge) =>
     edge.source === edge.target
@@ -1030,7 +1004,7 @@ function routeEdges(
     }
 
     if (!segments) {
-      const latticeRoute = routeOnLattice(source, target, obstacles, lattice, avoid);
+      const latticeRoute = routeOnLattice(source, target, lattice, avoid);
       if (latticeRoute) {
         segments = roundedPolylineSegments(latticeRoute.points);
         for (const key of latticeRoute.keys) avoid.add(key);

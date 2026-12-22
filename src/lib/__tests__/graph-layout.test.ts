@@ -606,17 +606,17 @@ describe("link routing stays clear of other nodes", () => {
     expectLinksClearOfOtherNodes(layout);
   });
 
-  it("replaces scattered supplied positions whose routing grid would be slow to search", () => {
+  it("keeps 200 supplied positions with no shared row or column and routes their links quickly", () => {
     const nodes = Array.from({ length: 200 }, (_, index) => {
       const cluster = Math.floor(index / 50);
       const step = index % 50;
       return node(`n${String(index).padStart(3, "0")}`, { x: cluster * 129 + step, y: 48 * step + 12 * cluster });
     });
-    const edges = [0, 1, 2, 3].map((c) => edge(`e${c}`, nodes[c * 50].id, nodes[c * 50 + 49].id));
+    const edges = nodes.map((from, index) => edge(`e${index}`, from.id, nodes[(index + 49) % 200].id));
     const started = performance.now();
     const layout = layoutGraph({ nodes, edges });
-    expect(performance.now() - started).toBeLessThan(2000);
-    expect(layout.nodes[1]).not.toMatchObject({ x: nodes[1].x, y: nodes[1].y });
+    expect(performance.now() - started).toBeLessThan(5000);
+    expect(layout.nodes.map(({ id, x, y }) => ({ id, x, y }))).toEqual(nodes.map(({ id, x, y }) => ({ id, x, y })));
     expectUsableLayout(layout);
   });
 
