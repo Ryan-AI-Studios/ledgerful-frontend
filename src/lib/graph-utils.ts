@@ -1,28 +1,14 @@
-import { GraphData } from "./types";
+import type { GraphLayoutBounds, GraphPoint } from "./graph-layout";
 
-const DEFAULT_NODE_SPACING = 100;
-const MAX_NODES_PER_ROW = 10;
-
-/**
- * Normalizes graph data, ensuring all nodes have x and y coordinates.
- * If missing, it assigns them a default or random position.
- */
-export function normalizeGraphData(data: GraphData): GraphData {
-  return {
-    ...data,
-    nodes: data.nodes.map((node, index) => ({
-      ...node,
-      x: node.x ?? (index % MAX_NODES_PER_ROW) * DEFAULT_NODE_SPACING,
-      y: node.y ?? Math.floor(index / MAX_NODES_PER_ROW) * DEFAULT_NODE_SPACING,
-    })),
-  };
-}
-
-interface ViewBox {
+export interface ViewBox {
   x: number;
   y: number;
   scale: number;
 }
+
+/** Zoom limits for the graph canvas, shared by fit, wheel, buttons and keys. */
+export const GRAPH_MIN_SCALE = 0.1;
+export const GRAPH_MAX_SCALE = 10;
 
 /**
  * Calculates the new viewBox when zooming relative to a point (e.g., mouse cursor).
@@ -37,7 +23,7 @@ export function calculateZoom(
 ): ViewBox {
   // Prevent division by zero if scale is somehow 0
   const safePrevScale = prevViewBox.scale || 0.1;
-  
+
   const newScale = Math.max(minScale, Math.min(safePrevScale * zoomDirection, maxScale));
   const actualDirection = newScale / safePrevScale;
 
@@ -57,4 +43,104 @@ export function calculateZoom(
  */
 export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(value, max));
+}
+
+/**
+ * Fit the whole padded graph bounds inside a viewport of `width` x `height` CSS pixels.
+ * Small graphs stay at natural or reduced scale (never zoomed in past 1); large graphs
+ * are scaled down within the graph zoom limits.
+ */
+export function fitViewBox(
+  bounds: GraphLayoutBounds,
+  width: number,
+  height: number,
+  minScale: number = GRAPH_MIN_SCALE,
+  maxScale: number = GRAPH_MAX_SCALE,
+): ViewBox {
+  if (width <= 0 || height <= 0 || bounds.width <= 0 || bounds.height <= 0) {
+    return { x: 0, y: 0, scale: 1 };
+  }
+  const fitScale = Math.min(width / bounds.width, height / bounds.height, 1);
+  const scale = clamp(fitScale, minScale, maxScale);
+  const centerX = (bounds.minX + bounds.maxX) / 2;
+  const centerY = (bounds.minY + bounds.maxY) / 2;
+  return {
+    x: centerX - width / (2 * scale),
+    y: centerY - height / (2 * scale),
+    scale,
+  };
+}
+
+/** Pan by a mouse delta in CSS pixels (drag right moves the graph right). */
+export function panByScreenDelta(viewBox: ViewBox, dxScreen: number, dyScreen: number): ViewBox {
+  const scale = viewBox.scale || 1;
+  return {
+    x: viewBox.x - dxScreen / scale,
+    y: viewBox.y - dyScreen / scale,
+    scale: viewBox.scale,
+  };
+}
+
+/** Zoom around the viewport centre, clamped to the graph limits. */
+export function zoomAroundCentre(
+  viewBox: ViewBox,
+  direction: number,
+  width: number,
+  height: number,
+  minScale: number = GRAPH_MIN_SCALE,
+  maxScale: number = GRAPH_MAX_SCALE,
+): ViewBox {
+  return calculateZoom(viewBox, direction, width / 2, height / 2, minScale, maxScale);
+}
+
+/**
+ * Shift the viewport just enough to bring `point` inside the visible area with
+ * `margin` CSS pixels on every side. An already visible point leaves the view untouched.
+ */
+export function revealPointInView(
+  viewBox: ViewBox,
+  width: number,
+  height: number,
+  point: GraphPoint,
+  margin: number = 48,
+): ViewBox {
+  if (width <= 0 || height <= 0) return viewBox;
+  const scale = viewBox.scale || 1;
+  const horizontalMargin = Math.min(margin, width / 2);
+  const verticalMargin = Math.min(margin, height / 2);
+  const screenX = (point.x - viewBox.x) * scale;
+  const screenY = (point.y - viewBox.y) * scale;
+  let nextX = viewBox.x;
+  let nextY = viewBox.y;
+  if (screenX < horizontalMargin) {
+    nextX = point.x - horizontalMargin / scale;
+  } else if (screenX > width - horizontalMargin) {
+    nextX = point.x - (width - horizontalMargin) / scale;
+  }
+  if (screenY < verticalMargin) {
+    nextY = point.y - verticalMargin / scale;
+  } else if (screenY > height - verticalMargin) {
+    nextY = point.y - (height - verticalMargin) / scale;
+  }
+  if (nextX === viewBox.x && nextY === viewBox.y) return viewBox;
+  return { x: nextX, y: nextY, scale: viewBox.scale };
+}
+
+/** Keep the same world point at the centre of the viewport when its size changes. */
+export function preserveViewCentre(
+  viewBox: ViewBox,
+  oldWidth: number,
+  oldHeight: number,
+  newWidth: number,
+  newHeight: number,
+): ViewBox {
+  if (oldWidth <= 0 || oldHeight <= 0 || newWidth <= 0 || newHeight <= 0) return viewBox;
+  const scale = viewBox.scale || 1;
+  const centerX = viewBox.x + oldWidth / (2 * scale);
+  const centerY = viewBox.y + oldHeight / (2 * scale);
+  return {
+    x: centerX - newWidth / (2 * scale),
+    y: centerY - newHeight / (2 * scale),
+    scale: viewBox.scale,
+  };
 }

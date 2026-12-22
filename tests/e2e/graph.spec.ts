@@ -1,0 +1,1017 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+import { spawn, type ChildProcess } from "node:child_process";
+import path from "node:path";
+
+const AUTH_TOKEN = "synthetic-graph-browser-token";
+
+interface WireNode {
+  id: string;
+  label: string;
+  category: "file" | "change" | "ai";
+  risk_score: number;
+  file_path: string;
+  complexity: number;
+}
+
+interface WireEdge {
+  source: string;
+  target: string;
+  relation: "depends" | "changed" | "ai-edited";
+  provenance_id?: string | null;
+  confidence?: number | null;
+}
+
+interface WireGraph {
+  nodes: WireNode[];
+  edges: WireEdge[];
+  truncated: boolean;
+}
+
+interface NodePosition {
+  id: string;
+  x: number;
+  y: number;
+}
+
+interface Box {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  right: number;
+  bottom: number;
+}
+
+interface ViewState {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scale: number;
+  centerX: number;
+  centerY: number;
+}
+
+interface BrowserWatch {
+  remote: Set<string>;
+  pageErrors: string[];
+  apiPaths: string[];
+  graphRequests: Array<{ limit: string | null; signedIn: boolean }>;
+}
+
+let serverProcess: ChildProcess | null = null;
+let serverOrigin = "";
+const watchByPage = new WeakMap<Page, BrowserWatch>();
+
+function wireNode(
+  id: string,
+  label: string,
+  category: WireNode["category"] = "file",
+  riskScore = 2,
+): WireNode {
+  return {
+    id,
+    label,
+    category,
+    risk_score: riskScore,
+    file_path: label,
+    complexity: 1,
+  };
+}
+
+function wireEdge(
+  source: string,
+  target: string,
+  relation: WireEdge["relation"],
+  provenanceId: string,
+): WireEdge {
+  return { source, target, relation, provenance_id: provenanceId, confidence: 0.8 };
+}
+
+function sevenNodeGraph(): WireGraph {
+  return {
+    nodes: [
+      wireNode("file:src/app.ts", "src/app.ts", "file", 2),
+      wireNode("file:src/lib.ts", "src/lib.ts", "file", 8),
+      wireNode("change:tx-1", "Update app", "change", 5),
+      wireNode("file:README.md", "README.md", "file", 0),
+      wireNode("file:package.json", "package.json", "file", 4),
+      wireNode("ai:attribution-1", "AI Attribution", "ai", 1),
+      wireNode("file:tsconfig.json", "tsconfig.json", "file", 2),
+    ],
+    edges: [
+      wireEdge("change:tx-1", "file:src/app.ts", "changed", "prov-changed"),
+      wireEdge("file:src/app.ts", "file:src/lib.ts", "depends", "prov-depends"),
+    ],
+    truncated: false,
+  };
+}
+
+function longAndDuplicateGraph(): WireGraph {
+  const longLabel = "src/components/features/graph/nested/GraphCanvasContainer.tsx";
+  return {
+    nodes: [
+      wireNode(`file:${longLabel}`, longLabel),
+      wireNode("file:index.ts", "index.ts"),
+      wireNode("file:other/index.ts", "index.ts"),
+      wireNode("file:src/packages/a/index.ts", "src/packages/a/index.ts"),
+      wireNode("file:src/packages/b/index.ts", "src/packages/b/index.ts"),
+    ],
+    // The daemon can repeat a provenance_id; both edges must still be drawn.
+    edges: [
+      wireEdge(`file:${longLabel}`, "file:index.ts", "depends", "shared-provenance"),
+      wireEdge("file:index.ts", "file:other/index.ts", "changed", "shared-provenance"),
+    ],
+    truncated: false,
+  };
+}
+
+function disconnectedGraph(): WireGraph {
+  return {
+    nodes: [
+      wireNode("a", "src/a.ts"),
+      wireNode("b", "src/b.ts"),
+      wireNode("c", "src/c.ts"),
+      wireNode("d", "src/d.ts"),
+      wireNode("e", "src/e.ts"),
+    ],
+    edges: [
+      wireEdge("a", "b", "depends", "prov-ab"),
+      wireEdge("c", "d", "changed", "prov-cd"),
+    ],
+    truncated: false,
+  };
+}
+
+function cycleGraph(): WireGraph {
+  const ids = ["a", "b", "c", "d", "e", "f"];
+  const edges = ids.map((id, index) =>
+    wireEdge(id, ids[(index + 1) % ids.length], "depends", `cycle-${index}`),
+  );
+  edges.push(wireEdge("a", "a", "ai-edited", "cycle-loop"));
+  return {
+    nodes: ids.map((id) => wireNode(id, `src/${id}.ts`)),
+    edges,
+    truncated: false,
+  };
+}
+
+function emptyGraph(): WireGraph {
+  return { nodes: [], edges: [], truncated: false };
+}
+
+function twoHundredGraph(): WireGraph {
+  const nodes: WireNode[] = Array.from({ length: 200 }, (_, index) => {
+    const label = `src/features/feature-${index}/deep/nested/File-${index}.tsx`;
+    return wireNode(
+      `file:n${String(index).padStart(3, "0")}`,
+      label,
+      index % 17 === 0 ? "ai" : index % 5 === 0 ? "change" : "file",
+      index % 10,
+    );
+  });
+  const edges: WireEdge[] = [];
+  for (let index = 0; index < 199; index++) {
+    edges.push(
+      wireEdge(
+        nodes[index].id,
+        nodes[index + 1].id,
+        "depends",
+        `edge-${String(index).padStart(3, "0")}`,
+      ),
+    );
+  }
+  edges.push(wireEdge(nodes[199].id, nodes[0].id, "depends", "edge-199"));
+  edges.push(wireEdge(nodes[100].id, nodes[50].id, "changed", "edge-200"));
+  edges.push(wireEdge(nodes[150].id, nodes[20].id, "ai-edited", "edge-201"));
+  return { nodes, edges, truncated: false };
+}
+
+test.beforeAll(async () => {
+  const scriptPath = path.resolve(process.cwd(), "scripts", "serve-export.mjs");
+  const outDir = path.resolve(process.cwd(), "out");
+  serverProcess = spawn(process.execPath, [scriptPath, "--out", outDir, "--port", "0"], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  serverOrigin = await new Promise<string>((resolve, reject) => {
+    let stdout = "";
+    let stderr = "";
+    const timer = setTimeout(() => {
+      reject(new Error(`serve-export did not start in time: ${stderr}`));
+    }, 15_000);
+    serverProcess!.stdout?.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString();
+      const match = /http:\/\/127\.0\.0\.1:\d+/.exec(stdout);
+      if (match) {
+        clearTimeout(timer);
+        resolve(match[0]);
+      }
+    });
+    serverProcess!.stderr?.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    serverProcess!.once("exit", (code) => {
+      clearTimeout(timer);
+      reject(new Error(`serve-export exited with code ${code}: ${stderr}`));
+    });
+  });
+});
+
+test.afterAll(async () => {
+  const proc = serverProcess;
+  serverProcess = null;
+  if (proc && !proc.killed) {
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 1000);
+      proc.once("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      proc.kill();
+    });
+  }
+});
+
+test.afterEach(async ({ page }) => {
+  const watch = watchByPage.get(page);
+  if (!watch) return;
+  expect(watch.pageErrors, "uncaught page errors").toEqual([]);
+  expect([...watch.remote], "requests to another origin were attempted").toEqual([]);
+});
+
+async function fulfillJson(route: Route, body: unknown, status = 200) {
+  await route.fulfill({
+    status,
+    contentType: "application/json",
+    body: JSON.stringify(body),
+  });
+}
+
+async function installNetworkWatch(
+  page: Page,
+  graph: WireGraph,
+  options: { graphStatus?: number } = {},
+): Promise<BrowserWatch> {
+  const watch: BrowserWatch = {
+    remote: new Set<string>(),
+    pageErrors: [],
+    apiPaths: [],
+    graphRequests: [],
+  };
+  watchByPage.set(page, watch);
+  page.on("pageerror", (error) => watch.pageErrors.push(error.message));
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if ((url.protocol === "http:" || url.protocol === "https:") && url.origin !== serverOrigin) {
+      watch.remote.add(`${request.method()} ${url.href}`);
+    }
+  });
+
+  await page.route(/^https?:\/\//, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== serverOrigin) {
+      watch.remote.add(`${request.method()} ${url.href}`);
+      await route.abort("blockedbyclient");
+      return;
+    }
+    if (!url.pathname.startsWith("/api/")) {
+      await route.continue();
+      return;
+    }
+    watch.apiPaths.push(url.pathname);
+    const signedIn = request.headers()["authorization"] === `Bearer ${AUTH_TOKEN}`;
+    if (!signedIn) {
+      await fulfillJson(route, { error: true, status: 401, message: "Unauthorized" }, 401);
+      return;
+    }
+    switch (url.pathname) {
+      case "/api/projects":
+        await fulfillJson(route, [
+          {
+            id: "ledgerful",
+            name: "ledgerful",
+            path: "/workspace/ledgerful",
+            status: "healthy",
+            last_scan_at: "2026-12-21T10:00:00Z",
+            health_score: 82,
+            validation_warnings: [],
+          },
+        ]);
+        return;
+      case "/api/status":
+        await fulfillJson(route, {
+          index_ready: true,
+          graph_ready: true,
+          pending_transactions: 0,
+          unaudited_drift: 0,
+          embedding_model_reachable: true,
+          completion_model_reachable: true,
+          is_demo: false,
+        });
+        return;
+      case "/api/session":
+        await fulfillJson(route, {
+          id: "user-1",
+          name: "Graph Tester",
+          email: "graph@example.com",
+          role: "admin",
+        });
+        return;
+      case "/api/events":
+        // Older daemon shape: SSE route absent, the app falls back to status polling.
+        await fulfillJson(route, { error: true, status: 404, message: "Not found" }, 404);
+        return;
+      case "/api/knowledge-graph": {
+        watch.graphRequests.push({ limit: url.searchParams.get("limit"), signedIn });
+        if (options.graphStatus && options.graphStatus !== 200) {
+          await fulfillJson(
+            route,
+            { error: true, status: options.graphStatus, message: "Graph unavailable" },
+            options.graphStatus,
+          );
+          return;
+        }
+        await fulfillJson(route, graph);
+        return;
+      }
+      default:
+        await fulfillJson(route, { error: true, status: 404, message: "Not found" }, 404);
+    }
+  });
+  return watch;
+}
+
+async function openGraph(
+  page: Page,
+  graph: WireGraph,
+  options: { graphStatus?: number; expectedSource?: "live" | "mock" } = {},
+): Promise<BrowserWatch> {
+  const watch = await installNetworkWatch(page, graph, options);
+  await page.goto(`${serverOrigin}/graph`);
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  const tokenInput = page.getByPlaceholder("Auth token");
+  await tokenInput.fill(AUTH_TOKEN);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByLabel(`Data source: ${options.expectedSource ?? "live"}`)).toBeVisible();
+  return watch;
+}
+
+async function readNodePositions(page: Page): Promise<NodePosition[]> {
+  return page.locator("[data-node-id]").evaluateAll((elements) =>
+    elements.map((element) => {
+      const transform = element.getAttribute("transform") ?? "";
+      const match = /translate\(([^,]+),\s*([^)]+)\)/.exec(transform);
+      return {
+        id: element.getAttribute("data-node-id") ?? "",
+        x: match ? Number(match[1]) : Number.NaN,
+        y: match ? Number(match[2]) : Number.NaN,
+      };
+    }),
+  );
+}
+
+async function readNodeBoxes(page: Page): Promise<Box[]> {
+  return page.locator("[data-node-id]").evaluateAll((elements) =>
+    elements.map((element) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        id: element.getAttribute("data-node-id") ?? "",
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        right: rect.right,
+        bottom: rect.bottom,
+      };
+    }),
+  );
+}
+
+async function readLabelBoxes(page: Page): Promise<Box[]> {
+  return page.locator("[data-node-label]").evaluateAll((elements) =>
+    elements.map((element) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        id: element.getAttribute("data-node-label") ?? "",
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        right: rect.right,
+        bottom: rect.bottom,
+      };
+    }),
+  );
+}
+
+async function readPathGeometry(page: Page) {
+  return page.locator("path[data-edge-id]").evaluateAll((elements) =>
+    elements.map((element) => {
+      const pathElement = element as SVGPathElement;
+      const length = pathElement.getTotalLength();
+      const start = pathElement.getPointAtLength(0);
+      const end = pathElement.getPointAtLength(length);
+      return {
+        id: pathElement.getAttribute("data-edge-id") ?? "",
+        d: pathElement.getAttribute("d") ?? "",
+        length,
+        start: { x: start.x, y: start.y },
+        end: { x: end.x, y: end.y },
+      };
+    }),
+  );
+}
+
+async function readViewState(page: Page): Promise<ViewState> {
+  const svg = page.locator('[role="group"][aria-label="Knowledge graph"] svg');
+  const viewBox = await svg.getAttribute("viewBox");
+  const box = await svg.boundingBox();
+  if (!viewBox || !box || box.width <= 0 || box.height <= 0) {
+    throw new Error("Graph viewBox is not available");
+  }
+  const parts = viewBox.trim().split(/\s+/).map(Number);
+  return {
+    x: parts[0],
+    y: parts[1],
+    width: parts[2],
+    height: parts[3],
+    scale: box.width / parts[2],
+    centerX: parts[0] + parts[2] / 2,
+    centerY: parts[1] + parts[3] / 2,
+  };
+}
+
+function expectNoOverlap(a: Box, b: Box, label: string) {
+  const overlapX = Math.min(a.right, b.right) - Math.max(a.x, b.x);
+  const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y);
+  expect(
+    overlapX > 0.5 && overlapY > 0.5,
+    `${label}: ${a.id} (${a.x},${a.y},${a.width}x${a.height}) overlaps ${b.id} (${b.x},${b.y},${b.width}x${b.height})`,
+  ).toBe(false);
+}
+
+async function expectLabelsDoNotOverlap(page: Page) {
+  const labels = await readLabelBoxes(page);
+  let overlap: string | null = null;
+  for (let i = 0; i < labels.length && !overlap; i++) {
+    for (let j = i + 1; j < labels.length; j++) {
+      const a = labels[i];
+      const b = labels[j];
+      const overlapX = Math.min(a.right, b.right) - Math.max(a.x, b.x);
+      const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y);
+      if (overlapX > 0.5 && overlapY > 0.5) {
+        overlap = `${a.id} overlaps ${b.id}`;
+        break;
+      }
+    }
+  }
+  expect(overlap, overlap ?? "").toBeNull();
+}
+
+async function expectGraphInsideCanvas(page: Page) {
+  const canvas = await page.getByRole("group", { name: "Knowledge graph" }).boundingBox();
+  expect(canvas).not.toBeNull();
+  const boxes = [...(await readNodeBoxes(page)), ...(await readLabelBoxes(page))];
+  for (const box of boxes) {
+    expect(box.x, `${box.id} left of canvas`).toBeGreaterThanOrEqual(canvas!.x - 1);
+    expect(box.y, `${box.id} above canvas`).toBeGreaterThanOrEqual(canvas!.y - 1);
+    expect(box.right, `${box.id} right of canvas`).toBeLessThanOrEqual(canvas!.x + canvas!.width + 1);
+    expect(box.bottom, `${box.id} below canvas`).toBeLessThanOrEqual(canvas!.y + canvas!.height + 1);
+  }
+}
+
+async function expectControlsDoNotOverlap(page: Page, includeDetailPanel: boolean) {
+  const viewport = page.viewportSize();
+  expect(viewport).not.toBeNull();
+  const controls = [
+    { id: "search", locator: page.getByRole("searchbox", { name: "Search files and changes" }) },
+    { id: "canvas-controls", locator: page.getByTestId("graph-controls") },
+    { id: "legend", locator: page.getByRole("group", { name: "Graph legend" }) },
+  ];
+  if (includeDetailPanel) {
+    controls.push({
+      id: "detail-panel",
+      locator: page.getByRole("complementary", { name: "Node Details" }),
+    });
+  }
+  const boxes: Box[] = [];
+  for (const item of controls) {
+    await expect(item.locator).toBeVisible();
+    const box = await item.locator.boundingBox();
+    expect(box, `${item.id} must have a box`).not.toBeNull();
+    expect(box!.x, `${item.id} left edge`).toBeGreaterThanOrEqual(-0.5);
+    expect(box!.x + box!.width, `${item.id} right edge`).toBeLessThanOrEqual(viewport!.width + 0.5);
+    boxes.push({ id: item.id, x: box!.x, y: box!.y, width: box!.width, height: box!.height, right: box!.x + box!.width, bottom: box!.y + box!.height });
+  }
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      expectNoOverlap(boxes[i], boxes[j], "controls overlap");
+    }
+  }
+}
+
+function nodeShapeLocator(page: Page, nodeId: string) {
+  return page.locator(`[data-node-id="${nodeId}"] [data-node-shape="true"]`);
+}
+
+test.describe("graph layout and controls", () => {
+  test("draws a coordinate-free seven-node graph with distinct positions, live badge and two nonzero links at 1440px", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const graph = sevenNodeGraph();
+    expect(JSON.stringify(graph)).not.toMatch(/"x"\s*:|"y"\s*:/);
+    const watch = await openGraph(page, graph);
+    expect(watch.graphRequests.length).toBeGreaterThan(0);
+    for (const request of watch.graphRequests) {
+      expect(request).toEqual({ limit: "200", signedIn: true });
+    }
+    expect(watch.apiPaths).toContain("/api/knowledge-graph");
+
+    const badge = page.getByLabel("Data source: live");
+    await expect(badge).toBeVisible();
+    await expect(badge).toContainText("Live");
+    await expect(page.getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
+
+    const positions = await readNodePositions(page);
+    expect(positions).toHaveLength(7);
+    for (const position of positions) {
+      expect(Number.isFinite(position.x)).toBe(true);
+      expect(Number.isFinite(position.y)).toBe(true);
+    }
+    expect(new Set(positions.map((position) => `${position.x},${position.y}`)).size).toBe(7);
+
+    const paths = await readPathGeometry(page);
+    expect(paths.map((path) => path.id).sort()).toEqual(["prov-changed", "prov-depends"]);
+    const byId = new Map(positions.map((position) => [position.id, position]));
+    const edgeLookup = new Map(graph.edges.map((edge) => [edge.provenance_id!, edge]));
+    for (const link of paths) {
+      expect(link.length).toBeGreaterThan(0);
+      const wire = edgeLookup.get(link.id)!;
+      const source = byId.get(wire.source)!;
+      const target = byId.get(wire.target)!;
+      expect(link.start.x).toBeCloseTo(source.x, 1);
+      expect(link.start.y).toBeCloseTo(source.y, 1);
+      expect(link.end.x).toBeCloseTo(target.x, 1);
+      expect(link.end.y).toBeCloseTo(target.y, 1);
+    }
+
+    await expectGraphInsideCanvas(page);
+    await expectLabelsDoNotOverlap(page);
+    await expectControlsDoNotOverlap(page, false);
+    await page.screenshot({ path: test.info().outputPath("seven-node-1440.png"), fullPage: true });
+
+    await nodeShapeLocator(page, "change:tx-1").click();
+    await expect(page.getByRole("complementary", { name: "Node Details" })).toBeVisible();
+    await expectControlsDoNotOverlap(page, true);
+  });
+
+  test("fits the seven-node graph at 375px, keeps controls separate and saves the narrow screenshot", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await openGraph(page, sevenNodeGraph());
+    await expect(page.getByLabel("Data source: live")).toBeVisible();
+    const positions = await readNodePositions(page);
+    expect(new Set(positions.map((position) => `${position.x},${position.y}`)).size).toBe(7);
+    await expectGraphInsideCanvas(page);
+    await expectLabelsDoNotOverlap(page);
+    await expectControlsDoNotOverlap(page, false);
+    await page.screenshot({ path: test.info().outputPath("seven-node-375.png"), fullPage: true });
+
+    await nodeShapeLocator(page, "file:src/lib.ts").click();
+    const panel = page.getByRole("complementary", { name: "Node Details" });
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole("heading", { name: "src/lib.ts", exact: true })).toBeVisible();
+    await expectControlsDoNotOverlap(page, true);
+    await expectLabelsDoNotOverlap(page);
+  });
+
+  test("shortens long labels in the middle while keeping full names accessible, and keeps duplicate names separate", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const graph = longAndDuplicateGraph();
+    const watch = await openGraph(page, graph);
+    const longLabel = graph.nodes[0].label;
+    const longNodeButton = page.getByRole("button", { name: longLabel, exact: true });
+    await expect(longNodeButton).toBeVisible();
+    const visibleText = await page.locator(`[data-node-label="${graph.nodes[0].id}"]`).textContent();
+    expect(visibleText).toContain("…");
+    expect(visibleText!.length).toBeLessThanOrEqual(34);
+    expect(visibleText!.startsWith("src/")).toBe(true);
+    expect(visibleText!.endsWith("GraphCanvasContainer.tsx")).toBe(true);
+    expect(visibleText).not.toBe(longLabel);
+
+    await longNodeButton.locator('[data-node-shape="true"]').click();
+    const panel = page.getByRole("complementary", { name: "Node Details" });
+    await expect(panel.getByRole("heading", { name: longLabel, exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+
+    const duplicateButtons = page.getByRole("button", { name: "index.ts", exact: true });
+    await expect(duplicateButtons).toHaveCount(2);
+    const positions = await readNodePositions(page);
+    const duplicatePositions = positions.filter((position) => position.id === "file:index.ts" || position.id === "file:other/index.ts");
+    expect(duplicatePositions).toHaveLength(2);
+    expect(duplicatePositions[0].x !== duplicatePositions[1].x || duplicatePositions[0].y !== duplicatePositions[1].y).toBe(true);
+    await page.locator('[data-node-id="file:other/index.ts"] [data-node-shape="true"]').click();
+    await expect(panel.getByText("file:other/index.ts", { exact: true })).toBeVisible();
+
+    const paths = await readPathGeometry(page);
+    expect(paths.map((path) => path.id).sort()).toEqual(["shared-provenance", "shared-provenance#1"]);
+    expect(paths.every((path) => path.length > 0)).toBe(true);
+    expect(watch.remote.size).toBe(0);
+  });
+
+  test("lays out disconnected components and an isolated node without overlap", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, disconnectedGraph());
+    const positions = await readNodePositions(page);
+    expect(positions).toHaveLength(5);
+    expect(new Set(positions.map((position) => `${position.x},${position.y}`)).size).toBe(5);
+    const paths = await readPathGeometry(page);
+    expect(paths.map((path) => path.id).sort()).toEqual(["prov-ab", "prov-cd"]);
+    expect(paths.every((path) => path.length > 0)).toBe(true);
+    await expectGraphInsideCanvas(page);
+    await expectLabelsDoNotOverlap(page);
+  });
+
+  test("draws a cycle and a visible self link", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, cycleGraph());
+    const positions = await readNodePositions(page);
+    expect(positions).toHaveLength(6);
+    expect(new Set(positions.map((position) => `${position.x},${position.y}`)).size).toBe(6);
+    const paths = await readPathGeometry(page);
+    expect(paths).toHaveLength(7);
+    expect(paths.every((path) => path.length > 0)).toBe(true);
+    const loop = paths.find((path) => path.id === "cycle-loop")!;
+    expect(loop.d).toContain("C");
+    const loopBox = await page.locator('[data-edge-id="cycle-loop"]').boundingBox();
+    expect(loopBox).not.toBeNull();
+    expect(loopBox!.width).toBeGreaterThan(10);
+    expect(loopBox!.height).toBeGreaterThan(10);
+    const nodeA = positions.find((position) => position.id === "a")!;
+    expect(loop.start.x).toBeCloseTo(nodeA.x, 1);
+    expect(loop.start.y).toBeCloseTo(nodeA.y, 1);
+    expect(loop.end.x).toBeCloseTo(nodeA.x, 1);
+    expect(loop.end.y).toBeCloseTo(nodeA.y, 1);
+    await expectGraphInsideCanvas(page);
+    await expectLabelsDoNotOverlap(page);
+  });
+
+  test("shows the live badge and a plain message for an empty graph", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, emptyGraph());
+    await expect(page.getByLabel("Data source: live")).toBeVisible();
+    await expect(page.locator("[data-node-id]")).toHaveCount(0);
+    await expect(page.locator("path[data-edge-id]")).toHaveCount(0);
+    await expect(page.getByText("No files or changes to show yet.", { exact: true })).toBeVisible();
+    await expect(page.getByText("0 nodes · 0 edges", { exact: true })).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Search files and changes" })).toBeVisible();
+  });
+
+  test("labels sample fallback data as mock and never presents it as live", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, sevenNodeGraph(), { graphStatus: 500, expectedSource: "mock" });
+    const badge = page.getByLabel("Data source: mock");
+    await expect(badge).toBeVisible();
+    await expect(badge).toContainText("Mock data");
+    await expect(page.getByLabel("Data source: live")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "src/lib/auth.ts", exact: true })).toBeVisible();
+  });
+
+  for (const viewport of [
+    { name: "1440", width: 1440, height: 900 },
+    { name: "375", width: 375, height: 812 },
+  ]) {
+    test(`draws 200 nodes and 202 links fitted without overlap at ${viewport.name}px`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await openGraph(page, twoHundredGraph());
+      await expect(page.locator("[data-node-id]")).toHaveCount(200);
+      const positions = await readNodePositions(page);
+      expect(positions).toHaveLength(200);
+      expect(new Set(positions.map((position) => `${position.x},${position.y}`)).size).toBe(200);
+      const paths = await readPathGeometry(page);
+      expect(paths).toHaveLength(202);
+      expect(paths.every((path) => path.length > 0)).toBe(true);
+      await expectGraphInsideCanvas(page);
+      await expectLabelsDoNotOverlap(page);
+      await expectControlsDoNotOverlap(page, false);
+      await page.screenshot({
+        path: test.info().outputPath(`graph-200-${viewport.name}.png`),
+        fullPage: true,
+      });
+    });
+  }
+
+  test("refits on resize before interaction and keeps the reader's view after zoom", async ({ page }) => {
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await openGraph(page, sevenNodeGraph());
+    await expectGraphInsideCanvas(page);
+    const initial = await readViewState(page);
+
+    await page.setViewportSize({ width: 800, height: 650 });
+    await expect.poll(async () => (await readViewState(page)).scale).not.toBeCloseTo(initial.scale, 4);
+    await expectGraphInsideCanvas(page);
+    const refitted = await readViewState(page);
+    expect(refitted.scale).toBeLessThan(initial.scale);
+
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    const moved = await readViewState(page);
+    expect(moved.scale).toBeGreaterThan(refitted.scale);
+
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await expect.poll(async () => {
+      const current = await readViewState(page);
+      return (
+        Math.abs(current.scale - moved.scale) +
+        Math.abs(current.centerX - moved.centerX) +
+        Math.abs(current.centerY - moved.centerY)
+      );
+    }).toBeLessThan(0.05);
+  });
+
+  test("Reset fits the whole graph again at the current viewport", async ({ page }) => {
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await openGraph(page, sevenNodeGraph());
+    const initial = await readViewState(page);
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    const zoomed = await readViewState(page);
+    expect(zoomed.scale).toBeGreaterThan(initial.scale);
+
+    await page.getByRole("button", { name: "Reset view" }).click();
+    await expect.poll(async () => {
+      const current = await readViewState(page);
+      return (
+        Math.abs(current.x - initial.x) +
+        Math.abs(current.y - initial.y) +
+        Math.abs(current.width - initial.width) +
+        Math.abs(current.height - initial.height)
+      );
+    }).toBeLessThan(0.05);
+    await expectGraphInsideCanvas(page);
+
+    await page.setViewportSize({ width: 800, height: 650 });
+    await expect.poll(async () => (await readViewState(page)).scale).toBeLessThan(initial.scale);
+    await expectGraphInsideCanvas(page);
+  });
+
+  test("wheel zoom stops page scrolling and changes scale both ways", async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 600 });
+    await openGraph(page, sevenNodeGraph());
+    const canvas = page.getByRole("group", { name: "Knowledge graph" });
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    expect(await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight)).toBe(true);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const before = await readViewState(page);
+    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    await page.mouse.wheel(0, -240);
+    await expect.poll(async () => (await readViewState(page)).scale).toBeGreaterThan(before.scale);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    const zoomedIn = await readViewState(page);
+    await page.mouse.wheel(0, 480);
+    await expect.poll(async () => (await readViewState(page)).scale).toBeLessThan(zoomedIn.scale);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  });
+
+  test("click selects without movement while drag pans and does not select", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, sevenNodeGraph());
+    const shape = nodeShapeLocator(page, "file:src/app.ts");
+    const node = page.locator('[data-node-id="file:src/app.ts"]');
+    await shape.click();
+    await expect(node).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("complementary", { name: "Node Details" })).toBeVisible();
+    await shape.click();
+    await expect(node).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByRole("complementary", { name: "Node Details" })).toHaveCount(0);
+
+    const before = await readViewState(page);
+    const targetBox = await nodeShapeLocator(page, "file:src/lib.ts").boundingBox();
+    expect(targetBox).not.toBeNull();
+    const startX = targetBox!.x + targetBox!.width / 2;
+    const startY = targetBox!.y + targetBox!.height / 2;
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX + 90, startY + 30, { steps: 6 });
+    await page.mouse.up();
+    await expect(page.locator('[data-node-id="file:src/lib.ts"]')).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByRole("complementary", { name: "Node Details" })).toHaveCount(0);
+    await expect.poll(async () => (await readViewState(page)).x).not.toBeCloseTo(before.x, 3);
+  });
+
+  test("search highlights without filtering, steps with Enter and Shift+Enter, reports misses and restores the view on clear", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, sevenNodeGraph());
+    const search = page.getByRole("searchbox", { name: "Search files and changes" });
+    await expect(search).toBeVisible();
+    const status = page.getByTestId("graph-search-status");
+
+    for (let i = 0; i < 5; i++) {
+      await page.getByRole("button", { name: "Zoom in" }).click();
+    }
+    const preSearchView = await readViewState(page);
+    const changeNode = page.locator('[data-node-id="change:tx-1"]');
+    const changeBoxBefore = await changeNode.boundingBox();
+    const canvasBox = await page.getByRole("group", { name: "Knowledge graph" }).boundingBox();
+    expect(changeBoxBefore).not.toBeNull();
+    expect(canvasBox).not.toBeNull();
+    expect(
+      changeBoxBefore!.x + changeBoxBefore!.width < canvasBox!.x ||
+        changeBoxBefore!.x > canvasBox!.x + canvasBox!.width,
+      "first match should start outside the zoomed view",
+    ).toBe(true);
+
+    await search.fill("app");
+    await expect(search).toBeFocused();
+    await expect(page.locator("[data-node-id]")).toHaveCount(7);
+    await expect(status).toHaveText("1 of 2 matches");
+    await expect(page.locator('[data-node-id="change:tx-1"]')).toHaveAttribute("data-active-match", "true");
+    await expect(page.locator('[data-node-id="file:src/app.ts"]')).toHaveAttribute("data-matched", "true");
+    await expect(page.locator('[data-matched="true"]')).toHaveCount(2);
+
+    await expect.poll(async () => {
+      const box = await changeNode.boundingBox();
+      const canvas = await page.getByRole("group", { name: "Knowledge graph" }).boundingBox();
+      if (!box || !canvas) return false;
+      return (
+        box.x >= canvas.x - 1 &&
+        box.y >= canvas.y - 1 &&
+        box.x + box.width <= canvas.x + canvas.width + 1 &&
+        box.y + box.height <= canvas.y + canvas.height + 1
+      );
+    }).toBe(true);
+    const duringSearchView = await readViewState(page);
+    expect(Math.abs(duringSearchView.x - preSearchView.x) + Math.abs(duringSearchView.y - preSearchView.y)).toBeGreaterThan(0.1);
+    await expect(search).toBeFocused();
+
+    await search.press("Enter");
+    await expect(status).toHaveText("2 of 2 matches");
+    await expect(page.locator('[data-node-id="file:src/app.ts"]')).toHaveAttribute("data-active-match", "true");
+    await expect(search).toBeFocused();
+    await search.press("Enter");
+    await expect(status).toHaveText("1 of 2 matches");
+    await search.press("Shift+Enter");
+    await expect(status).toHaveText("2 of 2 matches");
+    await expect(search).toBeFocused();
+
+    await search.fill("APP");
+    await expect(status).toHaveText("1 of 2 matches");
+    await search.fill("tx-1");
+    await expect(status).toHaveText("1 of 1 matches");
+    await expect(page.locator('[data-node-id="change:tx-1"]')).toHaveAttribute("data-active-match", "true");
+
+    await search.fill("abc");
+    await expect(status).toHaveText('No node matches "abc"');
+    await expect(page.locator("[data-node-id]")).toHaveCount(7);
+    await expect(page.locator('[data-matched="true"]')).toHaveCount(0);
+    await expect(search).toBeFocused();
+
+    await search.fill("");
+    await expect(status).toHaveText("");
+    await expect(page.locator('[data-matched="true"]')).toHaveCount(0);
+    await expect(search).toBeFocused();
+    await expect.poll(async () => {
+      const restored = await readViewState(page);
+      return (
+        Math.abs(restored.x - preSearchView.x) +
+        Math.abs(restored.y - preSearchView.y) +
+        Math.abs(restored.scale - preSearchView.scale)
+      );
+    }).toBeLessThan(0.05);
+  });
+
+  test("Tab follows reading order, Enter and Space select, focus is visible, and Escape closes details back to the node", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, sevenNodeGraph());
+    const canvas = page.getByRole("group", { name: "Knowledge graph" });
+    await canvas.focus();
+    const positions = await readNodePositions(page);
+    const readingOrder = [...positions]
+      .sort((a, b) => a.y - b.y || a.x - b.x || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .map((position) => position.id);
+    expect(readingOrder).toHaveLength(7);
+
+    for (const id of readingOrder) {
+      await page.keyboard.press("Tab");
+      const node = page.locator(`[data-node-id="${id}"]`);
+      await expect(node).toBeFocused();
+      const ring = node.locator('[data-focus-ring="true"]');
+      await expect(ring).toHaveCount(1);
+      const darkStroke = await ring.evaluate((element) => getComputedStyle(element).stroke);
+      expect(darkStroke).not.toBe("none");
+      expect(darkStroke).not.toBe("rgba(0, 0, 0, 0)");
+      const lightStroke = await page.evaluate((targetId) => {
+        document.documentElement.classList.remove("dark");
+        const ringElement = document.querySelector(`[data-node-id="${targetId}"] [data-focus-ring="true"]`);
+        const stroke = ringElement ? getComputedStyle(ringElement).stroke : "";
+        document.documentElement.classList.add("dark");
+        return stroke;
+      }, id);
+      expect(lightStroke).not.toBe("none");
+      expect(lightStroke).not.toBe("rgba(0, 0, 0, 0)");
+      expect(lightStroke).toBe(darkStroke);
+    }
+
+    const first = page.locator(`[data-node-id="${readingOrder[0]}"]`);
+    await first.focus();
+    await page.keyboard.press("Enter");
+    await expect(first).toHaveAttribute("aria-pressed", "true");
+    const panel = page.getByRole("complementary", { name: "Node Details" });
+    await expect(panel).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(first).toBeFocused();
+    await expect(first).toHaveAttribute("aria-pressed", "false");
+
+    await page.keyboard.press("Space");
+    await expect(first).toHaveAttribute("aria-pressed", "true");
+    await expect(panel).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(first).toBeFocused();
+  });
+
+  test("pan keys act only when the canvas has focus and a focused node outside the view is brought into view", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, sevenNodeGraph());
+    const canvas = page.getByRole("group", { name: "Knowledge graph" });
+    await canvas.focus();
+    const beforePan = await readViewState(page);
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(async () => (await readViewState(page)).x).toBeGreaterThan(beforePan.x + 1);
+    expect((await readViewState(page)).scale).toBeCloseTo(beforePan.scale, 6);
+
+    const node = page.locator('[data-node-id="file:src/app.ts"]');
+    await node.focus();
+    const beforeNodeKey = await readViewState(page);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("+");
+    await page.waitForTimeout(100);
+    const afterNodeKey = await readViewState(page);
+    expect(Math.abs(afterNodeKey.x - beforeNodeKey.x)).toBeLessThan(0.01);
+    expect(Math.abs(afterNodeKey.scale - beforeNodeKey.scale)).toBeLessThan(0.001);
+
+    await canvas.focus();
+    const beforeZoomKey = await readViewState(page);
+    await page.keyboard.press("+");
+    await expect.poll(async () => (await readViewState(page)).scale).toBeGreaterThan(beforeZoomKey.scale);
+    const afterZoomKey = await readViewState(page);
+    expect(afterZoomKey.centerX).toBeCloseTo(beforeZoomKey.centerX, 4);
+    expect(afterZoomKey.centerY).toBeCloseTo(beforeZoomKey.centerY, 4);
+
+    for (let i = 0; i < 8; i++) {
+      await page.getByRole("button", { name: "Zoom in" }).click();
+    }
+    const offscreen = page.locator('[data-node-id="change:tx-1"]');
+    const offscreenBox = await offscreen.boundingBox();
+    const canvasBox = await canvas.boundingBox();
+    expect(offscreenBox).not.toBeNull();
+    expect(canvasBox).not.toBeNull();
+    await offscreen.focus();
+    await expect.poll(async () => {
+      const box = await offscreen.boundingBox();
+      const boxCanvas = await canvas.boundingBox();
+      if (!box || !boxCanvas) return false;
+      return (
+        box.x >= boxCanvas.x - 1 &&
+        box.y >= boxCanvas.y - 1 &&
+        box.x + box.width <= boxCanvas.x + boxCanvas.width + 1 &&
+        box.y + box.height <= boxCanvas.y + boxCanvas.height + 1
+      );
+    }).toBe(true);
+    await expect(offscreen).toBeFocused();
+  });
+
+  test("exposes accessible names, a labelled group instead of role application, and a legend that matches the drawing", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const graph = sevenNodeGraph();
+    await openGraph(page, graph);
+    await expect(page.getByRole("application")).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "Knowledge graph" })).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Search files and changes" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Zoom in", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Zoom out", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Reset view", exact: true })).toBeVisible();
+    for (const node of graph.nodes) {
+      const button = page.getByRole("button", { name: node.label, exact: true });
+      await expect(button).toBeVisible();
+      await expect(button).toHaveAttribute("aria-pressed", "false");
+    }
+    const panel = page.getByRole("complementary", { name: "Node Details" });
+    await expect(panel).toHaveCount(0);
+    const legend = page.getByRole("group", { name: "Graph legend" });
+    await expect(legend).toBeVisible();
+    await expect(legend).toContainText("File: circle");
+    await expect(legend).toContainText("Change: rounded square");
+    await expect(legend).toContainText("AI attribution: diamond");
+    await expect(legend).toContainText("Solid line: depends on");
+    await expect(legend).toContainText("Dashed line: changed or AI edited");
+    await nodeShapeLocator(page, "ai:attribution-1").click();
+    await expect(panel.getByRole("button", { name: "Close details", exact: true })).toBeVisible();
+    await panel.getByRole("button", { name: "Close details", exact: true }).click();
+    await expect(panel).toHaveCount(0);
+    await expect(page.locator('[data-node-id="ai:attribution-1"]')).toBeFocused();
+  });
+});

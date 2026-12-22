@@ -1,98 +1,343 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
-import { GraphData, GraphNode } from "@/lib/types";
+import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import type { GraphNode } from "@/lib/types";
+import {
+  type GraphLayout,
+  type PositionedGraphNode,
+  readingOrderNodes,
+  shortenGraphLabel,
+  NODE_SHAPE_HALF,
+  LABEL_CHAR_WIDTH,
+} from "@/lib/graph-layout";
+import {
+  type ViewBox,
+  GRAPH_MIN_SCALE,
+  GRAPH_MAX_SCALE,
+  calculateZoom,
+  fitViewBox,
+  panByScreenDelta,
+  preserveViewCentre,
+  revealPointInView,
+  zoomAroundCentre,
+} from "@/lib/graph-utils";
 
 interface GraphCanvasProps {
-  data: GraphData;
+  layout: GraphLayout;
   onSelectNode: (node: GraphNode | null) => void;
   selectedNodeId?: string;
+  searchActive?: boolean;
+  searchMatchIds?: readonly string[];
+  activeMatchId?: string | null;
 }
 
-export function GraphCanvas({ data, onSelectNode, selectedNodeId }: GraphCanvasProps) {
-  const [viewBox, setViewBox] = useState({ x: 0, y: 0, scale: 1 });
-  const [dimensions, setDimensions] = useState({ width: 1000, height: 800 });
-  const [isDragging, setIsDragging] = useState(false);
-  const [lastMousePos, setLastMousePos] = useState({ x: 0, y: 0 });
+const DRAG_THRESHOLD = 4;
+const KEY_PAN_STEP = 24;
+const FOCUS_REVEAL_MARGIN = 64;
+const SEARCH_REVEAL_MARGIN = 64;
+
+function revealMarginForNode(node: PositionedGraphNode, scale: number, baseMargin: number): number {
+  const visibleLabel = shortenGraphLabel(node.label);
+  const labelHalfWidth = (visibleLabel.length * LABEL_CHAR_WIDTH) / 2;
+  const worldExtent = Math.max(
+    NODE_SHAPE_HALF + 10,
+    labelHalfWidth + 8,
+    36, // label baseline y=24 plus text height
+  );
+  return Math.max(baseMargin, worldExtent * scale);
+}
+
+export function GraphCanvas({
+  layout,
+  onSelectNode,
+  selectedNodeId,
+  searchActive = false,
+  searchMatchIds = [],
+  activeMatchId = null,
+}: GraphCanvasProps) {
+  const [viewBox, setViewBox] = useState<ViewBox>({ x: 0, y: 0, scale: 1 });
+  const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
+  const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const viewBoxRef = useRef(viewBox);
+  const dimensionsRef = useRef(dimensions);
+  const hasUserAdjustedRef = useRef(false);
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+  const preSearchRef = useRef<{ view: ViewBox; adjusted: boolean } | null>(null);
+  const wasSearchActiveRef = useRef(false);
 
   useEffect(() => {
-    if (containerRef.current) {
-      setDimensions({
-        width: containerRef.current.clientWidth,
-        height: containerRef.current.clientHeight
-      });
-    }
-  }, []);
+    viewBoxRef.current = viewBox;
+  }, [viewBox]);
 
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (e.button === 0) { // Left click for pan
-      setIsDragging(true);
-      setLastMousePos({ x: e.clientX, y: e.clientY });
-    }
-  };
+  const orderedNodes = useMemo(() => readingOrderNodes(layout.nodes), [layout.nodes]);
+  const nodeById = useMemo(() => new Map(layout.nodes.map((node) => [node.id, node])), [layout.nodes]);
+  const matchSet = useMemo(() => new Set(searchMatchIds), [searchMatchIds]);
 
-  const handleMouseMove = useCallback((e: MouseEvent) => {
-    if (isDragging) {
-      const dx = (e.clientX - lastMousePos.x) / viewBox.scale;
-      const dy = (e.clientY - lastMousePos.y) / viewBox.scale;
-      setViewBox((prev) => ({ ...prev, x: prev.x - dx, y: prev.y - dy }));
-      setLastMousePos({ x: e.clientX, y: e.clientY });
-    }
-  }, [isDragging, lastMousePos, viewBox.scale]);
-
-  const handleMouseUp = useCallback(() => {
-    setIsDragging(false);
-  }, []);
-
+  // Reset to a fitted view when a different graph arrives.
   useEffect(() => {
-    if (isDragging) {
-      window.addEventListener("mousemove", handleMouseMove);
-      window.addEventListener("mouseup", handleMouseUp);
-    } else {
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
+    hasUserAdjustedRef.current = false;
+    const current = dimensionsRef.current;
+    if (current.width > 0 && current.height > 0) {
+      setViewBox(fitViewBox(layout.bounds, current.width, current.height, GRAPH_MIN_SCALE, GRAPH_MAX_SCALE));
     }
+  }, [layout]);
+
+  // Measure the drawing area with ResizeObserver. Before the reader pans or zooms,
+  // a resize refits the graph; afterwards it keeps the same view and centre.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const applySize = (rawWidth: number, rawHeight: number) => {
+      const width = Math.max(1, Math.round(rawWidth));
+      const height = Math.max(1, Math.round(rawHeight));
+      const previous = dimensionsRef.current;
+      if (previous.width === width && previous.height === height) return;
+      dimensionsRef.current = { width, height };
+      setDimensions({ width, height });
+      if (!hasUserAdjustedRef.current) {
+        setViewBox(fitViewBox(layout.bounds, width, height, GRAPH_MIN_SCALE, GRAPH_MAX_SCALE));
+      } else if (previous.width > 0 && previous.height > 0) {
+        setViewBox((prev) => preserveViewCentre(prev, previous.width, previous.height, width, height));
+      }
+    };
+
+    applySize(container.clientWidth, container.clientHeight);
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        applySize(entry.contentRect.width, entry.contentRect.height);
+      }
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [layout.bounds]);
+
+  // Non-passive wheel handler so zooming the graph can stop the page scrolling.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      if (event.deltaY === 0) return;
+      hasUserAdjustedRef.current = true;
+      const rect = container.getBoundingClientRect();
+      const pointX = event.clientX - rect.left;
+      const pointY = event.clientY - rect.top;
+      const direction = event.deltaY > 0 ? 1 / 1.1 : 1.1;
+      setViewBox((prev) =>
+        calculateZoom(prev, direction, pointX, pointY, GRAPH_MIN_SCALE, GRAPH_MAX_SCALE),
+      );
+    };
+    container.addEventListener("wheel", handleWheel, { passive: false });
+    return () => container.removeEventListener("wheel", handleWheel);
+  }, []);
+
+  // Drag to pan. Only movement past a small threshold suppresses the follow-up click.
+  useEffect(() => {
+    const handleMouseMove = (event: MouseEvent) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      if (!drag.moved) {
+        if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < DRAG_THRESHOLD) {
+          return;
+        }
+        drag.moved = true;
+      }
+      const dx = event.clientX - drag.lastX;
+      const dy = event.clientY - drag.lastY;
+      drag.lastX = event.clientX;
+      drag.lastY = event.clientY;
+      if (dx === 0 && dy === 0) return;
+      hasUserAdjustedRef.current = true;
+      setViewBox((prev) => panByScreenDelta(prev, dx, dy));
+    };
+    const handleMouseUp = () => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      dragRef.current = null;
+      if (drag.moved) {
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 0);
+      }
+    };
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
     return () => {
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseup", handleMouseUp);
     };
-  }, [isDragging, handleMouseMove, handleMouseUp]);
+  }, []);
 
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const zoomFactor = 1.1;
-    const direction = e.deltaY > 0 ? 1 / zoomFactor : zoomFactor;
-    
-    // Zoom towards cursor
-    if (containerRef.current) {
-      const rect = containerRef.current.getBoundingClientRect();
-      const mouseX = (e.clientX - rect.left);
-      const mouseY = (e.clientY - rect.top);
+  // Remember the reader's view before a search starts and restore it when the box is cleared.
+  useEffect(() => {
+    const wasActive = wasSearchActiveRef.current;
+    if (searchActive && !wasActive) {
+      preSearchRef.current = {
+        view: viewBoxRef.current,
+        adjusted: hasUserAdjustedRef.current,
+      };
+    }
+    if (!searchActive && wasActive) {
+      const saved = preSearchRef.current;
+      if (saved) {
+        hasUserAdjustedRef.current = saved.adjusted;
+        setViewBox(saved.view);
+      }
+      preSearchRef.current = null;
+    }
+    wasSearchActiveRef.current = searchActive;
+  }, [searchActive]);
 
-      setViewBox((prev) => {
-        const newScale = Math.max(0.1, Math.min(prev.scale * direction, 10));
-        const actualDirection = newScale / prev.scale;
-        
-        // Adjust x,y to zoom relative to mouse pointer
-        const dx = (mouseX / prev.scale) * (1 - 1 / actualDirection);
-        const dy = (mouseY / prev.scale) * (1 - 1 / actualDirection);
+  // Bring the active search match into view without moving keyboard focus out of the box.
+  useEffect(() => {
+    if (!searchActive || !activeMatchId) return;
+    const node = nodeById.get(activeMatchId);
+    if (!node) return;
+    const current = dimensionsRef.current;
+    if (current.width <= 0 || current.height <= 0) return;
+    setViewBox((prev) =>
+      revealPointInView(
+        prev,
+        current.width,
+        current.height,
+        { x: node.x, y: node.y },
+        revealMarginForNode(node, prev.scale, SEARCH_REVEAL_MARGIN),
+      ),
+    );
+  }, [searchActive, activeMatchId, nodeById]);
 
-        return {
-          x: prev.x + dx,
-          y: prev.y + dy,
-          scale: newScale
-        };
-      });
+  const handleMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const target = event.target as Element | null;
+    if (target?.closest?.("button")) return;
+    dragRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      moved: false,
+    };
+  };
+
+  const handleCanvasKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    // Pan and zoom keys belong to the canvas itself, not to a focused node or control.
+    if (event.target !== event.currentTarget) return;
+    const current = dimensionsRef.current;
+    switch (event.key) {
+      case "ArrowUp":
+        event.preventDefault();
+        hasUserAdjustedRef.current = true;
+        setViewBox((prev) => panByScreenDelta(prev, 0, KEY_PAN_STEP));
+        break;
+      case "ArrowDown":
+        event.preventDefault();
+        hasUserAdjustedRef.current = true;
+        setViewBox((prev) => panByScreenDelta(prev, 0, -KEY_PAN_STEP));
+        break;
+      case "ArrowLeft":
+        event.preventDefault();
+        hasUserAdjustedRef.current = true;
+        setViewBox((prev) => panByScreenDelta(prev, KEY_PAN_STEP, 0));
+        break;
+      case "ArrowRight":
+        event.preventDefault();
+        hasUserAdjustedRef.current = true;
+        setViewBox((prev) => panByScreenDelta(prev, -KEY_PAN_STEP, 0));
+        break;
+      case "+":
+      case "=":
+        event.preventDefault();
+        hasUserAdjustedRef.current = true;
+        setViewBox((prev) =>
+          zoomAroundCentre(prev, 1.1, current.width, current.height, GRAPH_MIN_SCALE, GRAPH_MAX_SCALE),
+        );
+        break;
+      case "-":
+      case "_":
+        event.preventDefault();
+        hasUserAdjustedRef.current = true;
+        setViewBox((prev) =>
+          zoomAroundCentre(prev, 1 / 1.1, current.width, current.height, GRAPH_MIN_SCALE, GRAPH_MAX_SCALE),
+        );
+        break;
+    }
+  };
+
+  const zoomBy = useCallback((factor: number) => {
+    hasUserAdjustedRef.current = true;
+    const current = dimensionsRef.current;
+    setViewBox((prev) =>
+      zoomAroundCentre(prev, factor, current.width, current.height, GRAPH_MIN_SCALE, GRAPH_MAX_SCALE),
+    );
+  }, []);
+
+  const resetView = useCallback(() => {
+    hasUserAdjustedRef.current = false;
+    const current = dimensionsRef.current;
+    setViewBox(fitViewBox(layout.bounds, current.width, current.height, GRAPH_MIN_SCALE, GRAPH_MAX_SCALE));
+  }, [layout.bounds]);
+
+  const revealNode = useCallback((node: PositionedGraphNode) => {
+    const current = dimensionsRef.current;
+    if (current.width <= 0 || current.height <= 0) return;
+    setViewBox((prev) => {
+      const next = revealPointInView(
+        prev,
+        current.width,
+        current.height,
+        { x: node.x, y: node.y },
+        revealMarginForNode(node, prev.scale, FOCUS_REVEAL_MARGIN),
+      );
+      if (next !== prev) hasUserAdjustedRef.current = true;
+      return next;
+    });
+  }, []);
+
+  const handleNodeClick = (
+    event: React.MouseEvent<SVGGElement>,
+    node: PositionedGraphNode,
+    isSelected: boolean,
+  ) => {
+    event.stopPropagation();
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
+    onSelectNode(isSelected ? null : node);
+  };
+
+  const handleNodeKeyDown = (
+    event: React.KeyboardEvent<SVGGElement>,
+    node: PositionedGraphNode,
+    isSelected: boolean,
+  ) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      event.stopPropagation();
+      onSelectNode(isSelected ? null : node);
     }
   };
 
   const getRiskColor = (risk?: string) => {
     switch (risk) {
-      case "HIGH": return "var(--color-risk-high, #ef4444)";
-      case "MEDIUM": return "var(--color-risk-medium, #f59e0b)";
-      case "LOW": return "var(--color-risk-low, #10b981)";
-      default: return "var(--color-border-muted, #9ca3af)";
+      case "HIGH":
+        return "var(--color-risk-high, #ef4444)";
+      case "MEDIUM":
+        return "var(--color-risk-medium, #f59e0b)";
+      case "LOW":
+        return "var(--color-risk-low, #10b981)";
+      default:
+        return "var(--color-border-muted, #9ca3af)";
     }
   };
 
@@ -101,149 +346,190 @@ export function GraphCanvas({ data, onSelectNode, selectedNodeId }: GraphCanvasP
     return "var(--color-surface-raised, #374151)";
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    const step = 20 / viewBox.scale;
-    switch (e.key) {
-      case "ArrowUp":
-        setViewBox(prev => ({ ...prev, y: prev.y - step }));
-        break;
-      case "ArrowDown":
-        setViewBox(prev => ({ ...prev, y: prev.y + step }));
-        break;
-      case "ArrowLeft":
-        setViewBox(prev => ({ ...prev, x: prev.x - step }));
-        break;
-      case "ArrowRight":
-        setViewBox(prev => ({ ...prev, x: prev.x + step }));
-        break;
-      case "+":
-      case "=":
-        setViewBox(prev => ({ ...prev, scale: prev.scale * 1.1 }));
-        break;
-      case "-":
-      case "_":
-        setViewBox(prev => ({ ...prev, scale: prev.scale / 1.1 }));
-        break;
-    }
-  };
+  if (layout.nodes.length === 0) {
+    return (
+      <div
+        role="group"
+        aria-label="Knowledge graph"
+        className="w-full h-full min-h-[240px] flex items-center justify-center p-6 text-center text-sm text-[var(--color-text-secondary)]"
+      >
+        <p>No files or changes to show yet.</p>
+      </div>
+    );
+  }
+
+  const viewWidth = dimensions.width > 0 ? dimensions.width / viewBox.scale : 1;
+  const viewHeight = dimensions.height > 0 ? dimensions.height / viewBox.scale : 1;
 
   return (
-    <div 
-      ref={containerRef}
-      tabIndex={0}
-      role="application"
-      aria-label="Knowledge Graph"
-      className="relative w-full h-full bg-black/20 overflow-hidden cursor-grab active:cursor-grabbing rounded-lg border border-white/10 outline-none focus:ring-1 focus:ring-primary/30"
-      onMouseDown={handleMouseDown}
-      onWheel={handleWheel}
-      onKeyDown={handleKeyDown}
-    >
-      <svg 
-        className="w-full h-full"
-        viewBox={`${viewBox.x} ${viewBox.y} ${dimensions.width / viewBox.scale} ${dimensions.height / viewBox.scale}`}
+    <div className="w-full h-full min-h-0 flex flex-col">
+      <div
+        ref={containerRef}
+        role="group"
+        aria-label="Knowledge graph"
+        tabIndex={0}
+        className="relative flex-1 min-h-0 w-full bg-[var(--color-surface-alt)] overflow-hidden cursor-grab active:cursor-grabbing focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-primary)]"
+        onMouseDown={handleMouseDown}
+        onKeyDown={handleCanvasKeyDown}
       >
-        <defs>
-          <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="20" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" fill="#4b5563" />
-          </marker>
-        </defs>
-
-        {/* Edges */}
-        {data.edges.map((edge) => {
-          const source = data.nodes.find(n => n.id === edge.source);
-          const target = data.nodes.find(n => n.id === edge.target);
-          if (!source || !target) return null;
-
-          return (
-            <line
-              key={edge.id}
-              x1={source.x ?? 0}
-              y1={source.y ?? 0}
-              x2={target.x ?? 0}
-              y2={target.y ?? 0}
-              stroke={edge.type === "ai-edited" ? "var(--color-accent)" : "#4b5563"}
-              strokeWidth={1.5}
-              strokeDasharray={edge.type === "depends" ? "none" : "4 2"}
-              markerEnd="url(#arrowhead)"
-              opacity={0.6}
-            />
-          );
-        })}
-
-        {/* Nodes */}
-        {data.nodes.map((node) => {
-          const isSelected = selectedNodeId === node.id;
-          const strokeColor = isSelected ? "var(--color-primary)" : getRiskColor(node.riskLevel);
-          const fillColor = getNodeColor(node);
-
-          return (
-            <g 
-              key={node.id} 
-              transform={`translate(${node.x ?? 0}, ${node.y ?? 0})`}
-              className="cursor-pointer outline-none focus:ring-2 focus:ring-[var(--color-primary)] rounded"
-              role="button"
-              tabIndex={0}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectNode(isSelected ? null : node);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onSelectNode(isSelected ? null : node);
-                }
-              }}
+        <svg
+          className="w-full h-full block"
+          viewBox={`${viewBox.x} ${viewBox.y} ${viewWidth} ${viewHeight}`}
+        >
+          <defs>
+            <marker
+              id="graph-arrowhead"
+              markerWidth="10"
+              markerHeight="7"
+              refX="20"
+              refY="3.5"
+              orient="auto"
             >
-              <title>{node.label}</title>
-              {node.type === "change" ? (
-                <rect 
-                  x="-12" y="-12" width="24" height="24"
-                  fill={fillColor}
-                  stroke={strokeColor}
-                  strokeWidth={isSelected ? 3 : 2}
-                  rx="4"
-                />
-              ) : (
-                <circle 
-                  r="12"
-                  fill={fillColor}
-                  stroke={strokeColor}
-                  strokeWidth={isSelected ? 3 : 2}
-                />
-              )}
-              <text
-                y="24"
-                textAnchor="middle"
-                className="text-[10px] fill-gray-400 pointer-events-none select-none font-mono"
-              >
-                {node.label}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
+              <polygon points="0 0, 10 3.5, 0 7" fill="var(--color-text-muted)" />
+            </marker>
+          </defs>
 
-      {/* Controls Overlay */}
-      <div className="absolute bottom-4 right-4 flex flex-col gap-2">
-        <button 
-          onClick={() => setViewBox(prev => ({ ...prev, scale: prev.scale * 1.2 }))}
+          {/* Links from the pure layout result: straight or curved paths that avoid other nodes. */}
+          {layout.edges.map((edge) => (
+            <path
+              key={edge.id}
+              data-edge-id={edge.id}
+              d={edge.path}
+              fill="none"
+              stroke={edge.type === "ai-edited" ? "var(--color-accent)" : "var(--color-text-muted)"}
+              strokeWidth={1.5}
+              strokeDasharray={edge.type === "depends" ? undefined : "4 2"}
+              strokeLinejoin="round"
+              markerEnd="url(#graph-arrowhead)"
+              opacity={0.75}
+              aria-hidden="true"
+              focusable="false"
+            />
+          ))}
+
+          {/* Nodes in visual reading order for Tab navigation. */}
+          {orderedNodes.map((node) => {
+            const isSelected = selectedNodeId === node.id;
+            const isMatch = matchSet.has(node.id);
+            const isActiveMatch = activeMatchId === node.id;
+            const isFocused = focusedNodeId === node.id;
+            const strokeColor = isSelected ? "var(--color-primary)" : getRiskColor(node.riskLevel);
+            const fillColor = getNodeColor(node);
+            const visibleLabel = shortenGraphLabel(node.label);
+
+            return (
+              <g
+                key={node.id}
+                data-node-id={node.id}
+                data-matched={isMatch ? "true" : "false"}
+                data-active-match={isActiveMatch ? "true" : "false"}
+                transform={`translate(${node.x}, ${node.y})`}
+                className="cursor-pointer outline-none focus:outline-none"
+                role="button"
+                tabIndex={0}
+                aria-label={node.label}
+                aria-pressed={isSelected}
+                aria-current={isActiveMatch ? "true" : undefined}
+                onFocus={() => {
+                  setFocusedNodeId(node.id);
+                  revealNode(node);
+                }}
+                onBlur={() => {
+                  setFocusedNodeId((current) => (current === node.id ? null : current));
+                }}
+                onClick={(event) => handleNodeClick(event, node, isSelected)}
+                onKeyDown={(event) => handleNodeKeyDown(event, node, isSelected)}
+              >
+                <title>{node.label}</title>
+                {isFocused && (
+                  <circle
+                    data-focus-ring="true"
+                    r="20"
+                    fill="none"
+                    stroke="var(--color-primary)"
+                    strokeWidth={2.5}
+                    className="pointer-events-none"
+                  />
+                )}
+                {isMatch && (
+                  <circle
+                    data-match-ring={isActiveMatch ? "active" : "match"}
+                    r="18"
+                    fill="none"
+                    stroke="var(--color-warning)"
+                    strokeWidth={isActiveMatch ? 3 : 1.5}
+                    strokeDasharray={isActiveMatch ? undefined : "3 2"}
+                    className="pointer-events-none"
+                  />
+                )}
+                {node.type === "change" ? (
+                  <rect
+                    data-node-shape="true"
+                    x="-12"
+                    y="-12"
+                    width="24"
+                    height="24"
+                    rx="4"
+                    fill={fillColor}
+                    stroke={strokeColor}
+                    strokeWidth={isSelected ? 3 : 2}
+                  />
+                ) : node.type === "ai" ? (
+                  <polygon
+                    data-node-shape="true"
+                    points="0,-14 14,0 0,14 -14,0"
+                    fill={fillColor}
+                    stroke={strokeColor}
+                    strokeWidth={isSelected ? 3 : 2}
+                  />
+                ) : (
+                  <circle
+                    data-node-shape="true"
+                    r="12"
+                    fill={fillColor}
+                    stroke={strokeColor}
+                    strokeWidth={isSelected ? 3 : 2}
+                  />
+                )}
+                <text
+                  y="24"
+                  textAnchor="middle"
+                  data-node-label={node.id}
+                  className="text-[10px] fill-gray-400 pointer-events-none select-none font-mono"
+                >
+                  {visibleLabel}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+
+      <div
+        data-testid="graph-controls"
+        className="flex items-center justify-end gap-2 border-t border-[var(--color-border)] bg-[var(--color-surface-alt)] px-2 py-1.5"
+      >
+        <button
+          type="button"
+          onClick={() => zoomBy(1.2)}
           aria-label="Zoom in"
-          className="w-8 h-8 flex items-center justify-center bg-gray-800 border border-white/10 rounded hover:bg-gray-700 text-white"
+          className="w-9 h-9 flex items-center justify-center bg-[var(--color-surface)] border border-[var(--color-border)] rounded text-[var(--color-text-primary)] hover:bg-[var(--color-surface-raised)]"
         >
           +
         </button>
-        <button 
-          onClick={() => setViewBox(prev => ({ ...prev, scale: prev.scale / 1.2 }))}
+        <button
+          type="button"
+          onClick={() => zoomBy(1 / 1.2)}
           aria-label="Zoom out"
-          className="w-8 h-8 flex items-center justify-center bg-gray-800 border border-white/10 rounded hover:bg-gray-700 text-white"
+          className="w-9 h-9 flex items-center justify-center bg-[var(--color-surface)] border border-[var(--color-border)] rounded text-[var(--color-text-primary)] hover:bg-[var(--color-surface-raised)]"
         >
           -
         </button>
-        <button 
-          onClick={() => setViewBox({ x: 0, y: 0, scale: 1 })}
-          aria-label="Reset zoom"
-          className="px-2 h-8 flex items-center justify-center bg-gray-800 border border-white/10 rounded hover:bg-gray-700 text-xs text-white"
+        <button
+          type="button"
+          onClick={resetView}
+          aria-label="Reset view"
+          className="px-3 h-9 flex items-center justify-center bg-[var(--color-surface)] border border-[var(--color-border)] rounded hover:bg-[var(--color-surface-raised)] text-sm text-[var(--color-text-primary)]"
         >
           Reset
         </button>

@@ -14,13 +14,13 @@ export function GraphDetailPanel({ node, onClose }: GraphDetailPanelProps) {
   if (!node) return null;
 
   return (
-    <div 
+    <div
       role="complementary"
       aria-label="Node Details"
-      className="absolute top-4 right-4 w-80 bg-[var(--color-surface-raised)] border border-[var(--color-border)] rounded-lg shadow-2xl p-4 z-10 animate-in slide-in-from-right duration-200"
+      className="w-full lg:w-80 shrink-0 bg-[var(--color-surface-raised)] border border-[var(--color-border)] rounded-lg shadow-2xl p-4 motion-safe:animate-in motion-safe:slide-in-from-right motion-safe:duration-200 motion-reduce:animate-none"
     >
-      <div className="flex items-start justify-between mb-4">
-        <div>
+      <div className="flex items-start justify-between gap-3 mb-4">
+        <div className="min-w-0">
           <h3 className="text-sm font-medium text-[var(--color-text-muted)] uppercase tracking-wider mb-1">
             {node.type}
           </h3>
@@ -28,12 +28,13 @@ export function GraphDetailPanel({ node, onClose }: GraphDetailPanelProps) {
             {node.label}
           </h2>
         </div>
-        <button 
+        <button
+          type="button"
           onClick={onClose}
           aria-label="Close details"
-          className="p-1 hover:bg-[var(--color-surface-alt)] rounded-md transition-colors text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+          className="p-1 hover:bg-[var(--color-surface-alt)] rounded-md transition-colors motion-reduce:transition-none text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
         >
-          <X size={18} />
+          <X size={18} aria-hidden="true" />
         </button>
       </div>
 
@@ -46,11 +47,11 @@ export function GraphDetailPanel({ node, onClose }: GraphDetailPanelProps) {
         <div>
           <h4 className="text-xs font-semibold text-[var(--color-text-muted)] uppercase mb-2">Metadata</h4>
           <div className="grid grid-cols-2 gap-2 text-sm">
-            <div className="bg-[var(--color-surface-alt)] p-2 rounded">
+            <div className="bg-[var(--color-surface-alt)] p-2 rounded min-w-0">
               <div className="text-[var(--color-text-muted)] text-[10px] uppercase">ID</div>
-              <div className="text-[var(--color-text-secondary)] font-mono">{node.id}</div>
+              <div className="text-[var(--color-text-secondary)] font-mono break-all">{node.id}</div>
             </div>
-            <div className="bg-[var(--color-surface-alt)] p-2 rounded">
+            <div className="bg-[var(--color-surface-alt)] p-2 rounded min-w-0">
               <div className="text-[var(--color-text-muted)] text-[10px] uppercase">Type</div>
               <div className="text-[var(--color-text-secondary)] capitalize">{node.type}</div>
             </div>

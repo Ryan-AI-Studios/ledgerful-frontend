@@ -35,12 +35,25 @@ export async function fetchGraph(): Promise<GraphData> {
     riskLevel: riskFromScore(node.risk_score),
   }));
 
-  const edges: GraphEdge[] = data.edges.map((edge, index) => ({
-    id: edge.provenance_id ?? `e${index}`,
-    source: edge.source,
-    target: edge.target,
-    type: normalizeEdgeType(edge.relation),
-  }));
+  // The daemon can repeat a provenance_id. Keep every edge and make each React
+  // key unique while preserving the daemon's response order.
+  const usedIds = new Set<string>();
+  const edges: GraphEdge[] = data.edges.map((edge, index) => {
+    const baseId = edge.provenance_id ?? `e${index}`;
+    let id = baseId;
+    let suffix = 1;
+    while (usedIds.has(id)) {
+      id = `${baseId}#${suffix}`;
+      suffix += 1;
+    }
+    usedIds.add(id);
+    return {
+      id,
+      source: edge.source,
+      target: edge.target,
+      type: normalizeEdgeType(edge.relation),
+    };
+  });
 
   return { nodes, edges };
 }

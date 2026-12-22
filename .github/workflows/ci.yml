@@ -62,6 +62,24 @@ jobs:
       - name: Run unit tests
         run: npm run test:unit
 
+      - name: Install Chromium for graph browser tests
+        timeout-minutes: 10
+        run: npx playwright install --with-deps chromium
+
+      - name: Run graph browser tests against the built static export
+        timeout-minutes: 10
+        run: npm run test:graph
+
+      - name: Upload graph browser screenshots and report
+        if: always()
+        # actions/upload-artifact v7.0.2 -> cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: graph-browser-evidence
+          path: output/graph-e2e/
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Upload build output for bundle scan
         # actions/upload-artifact v7.0.2 -> cf430e030ddbb5b0abf93d22962f4752f3646cd9
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
