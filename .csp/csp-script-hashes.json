@@ -71,8 +71,8 @@
       "sha256-FyuE55tzd1pwZ7XBhv7Ky7xbwMey0PM3SNIhYia3F6k=",
       "sha256-InsF6ojfCvhscRlxNz7lvsLveaYmb8kR4KT2BjKuHsA=",
       "sha256-OBTN3RiyCV4Bq7dFqZ5a2pAXjnCcCYeTJMO2I/LYKeo=",
-      "sha256-Wf3bagLYeaUJv8AZ1Q9pWko4YSRyaHWcMG8haY1QrqY=",
-      "sha256-eNLke58MF3le0iRyyTxTjFwsUKW2BlrXs418x2LniLk="
+      "sha256-eNLke58MF3le0iRyyTxTjFwsUKW2BlrXs418x2LniLk=",
+      "sha256-ePCvoAqrXirX31EgVQXH4P6IAKmyhrH2E1u8e3pkJN0="
     ],
     "/hotspots": [
       "sha256-AqKnMxljmy0Qa1xKctp3+2OdrinvjIQRCxrWNIKsOvw=",
@@ -190,7 +190,6 @@
     "sha256-TzcH6puu9QEmiiBpv2kjPrVF8C9IkvkVbsK6UuDIYPI=",
     "sha256-UEQqg7vwl7955xpmX/nkrZBcBKd8N+rMaEluCHwtPfg=",
     "sha256-V2wlodF32iXM2k3FfJzq73ofELTWM6No2FjxKVDQ9RI=",
-    "sha256-Wf3bagLYeaUJv8AZ1Q9pWko4YSRyaHWcMG8haY1QrqY=",
     "sha256-X3/MYTKVUDtTDcsm05aUSKHkVodU179kjvQOH6swJgM=",
     "sha256-ZO8kCnp9bQgY934y4VGLiphFnTYlSLjgAFmrSAaOkzM=",
     "sha256-ZcG5JuF0o+7eryAdVKnYSvTW3CPMOa4sfEfx0SWdNhk=",
@@ -199,6 +198,7 @@
     "sha256-cJSRVJLvfRquWNrLv5KQuDUJxn82B9i/sH6GUwCYsL8=",
     "sha256-eMA7nVabRfRyN/TxhDL5Hz0MxyFcLMWBFdAdxvWdkFo=",
     "sha256-eNLke58MF3le0iRyyTxTjFwsUKW2BlrXs418x2LniLk=",
+    "sha256-ePCvoAqrXirX31EgVQXH4P6IAKmyhrH2E1u8e3pkJN0=",
     "sha256-eVuXsoKy6L34j+Uo4+SvMvGnXrhz4pD7b8z3uqDFPK8=",
     "sha256-f4uYk/u8jodebWkRf9hZ58+58j0SInNIzx2yeIT3DPc=",
     "sha256-fJxqXcyLnW1+8oXQpwiryuySVe7nhtZShOUqNxHCEIQ=",
