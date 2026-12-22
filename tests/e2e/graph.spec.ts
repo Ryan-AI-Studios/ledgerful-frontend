@@ -599,6 +599,11 @@ test.describe("graph layout and controls", () => {
     await expectGraphInsideCanvas(page);
     await expectLabelsDoNotOverlap(page);
     await expectControlsDoNotOverlap(page, false);
+    const fontSizes = await page.locator("[data-node-label]").evaluateAll((elements) =>
+      elements.map((element) => parseFloat(getComputedStyle(element).fontSize) * (element as SVGTextElement).getScreenCTM()!.a),
+    );
+    expect(fontSizes).toHaveLength(7);
+    expect(Math.min(...fontSizes)).toBeGreaterThanOrEqual(8.9);
     await page.screenshot({ path: test.info().outputPath("seven-node-375.png"), fullPage: true });
 
     await nodeShapeLocator(page, "file:src/lib.ts").click();

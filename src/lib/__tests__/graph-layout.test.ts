@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { GraphData, GraphEdge, GraphNode } from "../types";
 import {
   buildLayout,
+  graphLabelRoom,
+  graphLabelSize,
   layoutGraph,
   sampleEdgePath,
   shortenGraphLabel,
@@ -702,6 +704,20 @@ describe("link routing stays clear of other nodes", () => {
 });
 
 describe("visible labels and reading order", () => {
+  it("keeps labels readable when zoomed out and inside the room between nodes", () => {
+    expect(graphLabelSize(1, 240)).toEqual({ fontSize: 10, maxChars: 34, y: 24, charWidth: 6 });
+    for (const scale of [0.9, 0.6, 0.41, 0.36]) {
+      const size = graphLabelSize(scale, 240);
+      expect(size.fontSize * scale).toBeGreaterThanOrEqual(8.99);
+      expect(size.maxChars).toBeGreaterThanOrEqual(10);
+      expect(size.maxChars * size.charWidth).toBeLessThan(240);
+    }
+    expect(graphLabelSize(0.1, 240).fontSize).toBe(25);
+    expect(graphLabelSize(0.1, 40)).toEqual(graphLabelSize(1, 240));
+    expect(graphLabelRoom(layoutGraph({ nodes: [node("a"), node("b"), node("c")], edges: [] }).nodes)).toBe(240);
+    expect(graphLabelRoom([{ x: 0, y: 0 }, { x: 90, y: 50 }, { x: 10, y: 100 }])).toBe(80);
+  });
+
   it("shortens long paths in the middle while keeping the root and file name", () => {
     expect(shortenGraphLabel("src/app.ts")).toBe("src/app.ts");
     expect(shortenGraphLabel("src/components/graph-layout.ts", 24)).toBe("src/…/graph-layout.ts");

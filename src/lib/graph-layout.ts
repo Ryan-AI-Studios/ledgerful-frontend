@@ -322,6 +322,50 @@ export function estimateGraphLabelWidth(visibleLabel: string): number {
   return visibleLabel.length * LABEL_CHAR_WIDTH;
 }
 
+const LABEL_FONT_SIZE = 10;
+const MIN_LABEL_SCREEN_SIZE = 9;
+const MAX_LABEL_GROWTH = 2.5;
+const MIN_LABEL_CHARS = 10;
+/** Nodes at least this far apart vertically cannot touch each other's largest label. */
+const LABEL_ROW_REACH = 62;
+
+/** Horizontal room for a label: the smallest gap between two nodes close enough in height to collide. */
+export function graphLabelRoom(nodes: ReadonlyArray<{ x: number; y: number }>): number {
+  let room = COL_GAP;
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = i + 1; j < nodes.length; j++) {
+      if (Math.abs(nodes[i].y - nodes[j].y) >= LABEL_ROW_REACH) continue;
+      room = Math.min(room, Math.abs(nodes[i].x - nodes[j].x));
+    }
+  }
+  return room;
+}
+
+export interface GraphLabelSize {
+  fontSize: number;
+  maxChars: number;
+  /** Baseline below the node centre. */
+  y: number;
+  charWidth: number;
+}
+
+/**
+ * Grows labels as the view zooms out so they stay readable on a small screen,
+ * and shortens them to the room between nodes so they never collide.
+ */
+export function graphLabelSize(scale: number, room: number): GraphLabelSize {
+  const wanted = scale > 0 ? MIN_LABEL_SCREEN_SIZE / (LABEL_FONT_SIZE * scale) : 1;
+  const usable = room - 8;
+  const growth = Math.max(1, Math.min(wanted, MAX_LABEL_GROWTH, usable / (MIN_LABEL_CHARS * LABEL_CHAR_WIDTH)));
+  const charWidth = LABEL_CHAR_WIDTH * growth;
+  return {
+    fontSize: LABEL_FONT_SIZE * growth,
+    maxChars: growth > 1 ? Math.min(MAX_LABEL_CHARS, Math.floor(usable / charWidth)) : MAX_LABEL_CHARS,
+    y: 14 + LABEL_FONT_SIZE * growth,
+    charWidth,
+  };
+}
+
 /**
  * Visual reading order for keyboard Tab: top to bottom, then left to right,
  * with stable id tie-breaks for nodes sharing a position.

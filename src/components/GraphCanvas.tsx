@@ -7,9 +7,10 @@ import {
   type GraphLayout,
   type PositionedGraphNode,
   readingOrderNodes,
+  graphLabelRoom,
+  graphLabelSize,
   shortenGraphLabel,
   NODE_SHAPE_HALF,
-  LABEL_CHAR_WIDTH,
 } from "@/lib/graph-layout";
 import {
   type ViewBox,
@@ -38,13 +39,14 @@ const KEY_PAN_STEP = 24;
 const FOCUS_REVEAL_MARGIN = 64;
 const SEARCH_REVEAL_MARGIN = 64;
 
-function revealMarginForNode(node: PositionedGraphNode, scale: number, baseMargin: number): number {
-  const visibleLabel = shortenGraphLabel(node.label);
-  const labelHalfWidth = (visibleLabel.length * LABEL_CHAR_WIDTH) / 2;
+function revealMarginForNode(node: PositionedGraphNode, scale: number, baseMargin: number, labelRoom: number): number {
+  const size = graphLabelSize(scale, labelRoom);
+  const visibleLabel = shortenGraphLabel(node.label, size.maxChars);
+  const labelHalfWidth = (visibleLabel.length * size.charWidth) / 2;
   const worldExtent = Math.max(
     NODE_SHAPE_HALF + 10,
     labelHalfWidth + 8,
-    36, // label baseline y=24 plus text height
+    size.y + size.fontSize + 2, // label baseline plus text height
   );
   return Math.max(baseMargin, worldExtent * scale);
 }
@@ -57,6 +59,7 @@ export function GraphCanvas({
   searchMatchIds = [],
   activeMatchId = null,
 }: GraphCanvasProps) {
+  const labelRoom = useMemo(() => graphLabelRoom(layout.nodes), [layout.nodes]);
   const [viewBox, setViewBox] = useState<ViewBox>({ x: 0, y: 0, scale: 1 });
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
@@ -226,10 +229,10 @@ export function GraphCanvas({
         current.width,
         current.height,
         { x: node.x, y: node.y },
-        revealMarginForNode(node, prev.scale, SEARCH_REVEAL_MARGIN),
+        revealMarginForNode(node, prev.scale, SEARCH_REVEAL_MARGIN, labelRoom),
       ),
     );
-  }, [searchActive, activeMatchId, nodeById]);
+  }, [searchActive, activeMatchId, nodeById, labelRoom]);
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || !event.isPrimary) return;
@@ -310,12 +313,12 @@ export function GraphCanvas({
         current.width,
         current.height,
         { x: node.x, y: node.y },
-        revealMarginForNode(node, prev.scale, FOCUS_REVEAL_MARGIN),
+        revealMarginForNode(node, prev.scale, FOCUS_REVEAL_MARGIN, labelRoom),
       );
       if (next !== prev) hasUserAdjustedRef.current = true;
       return next;
     });
-  }, []);
+  }, [labelRoom]);
 
   const handleNodeClick = (
     event: React.MouseEvent<SVGGElement>,
@@ -369,6 +372,7 @@ export function GraphCanvas({
 
   const viewWidth = dimensions.width > 0 ? dimensions.width / viewBox.scale : 1;
   const viewHeight = dimensions.height > 0 ? dimensions.height / viewBox.scale : 1;
+  const labelSize = graphLabelSize(viewBox.scale, labelRoom);
   // Until the drawing area is measured there is no scale to draw at.
   const isMeasured = dimensions.width > 0 && dimensions.height > 0;
   // A finger scrolls the page while the whole graph is in view. Once the reader
@@ -431,7 +435,7 @@ export function GraphCanvas({
             const isActiveMatch = activeMatchId === node.id;
             const isFocused = focusedNodeId === node.id;
             const strokeColor = isSelected ? "var(--color-primary)" : getRiskColor(node.riskLevel);
-            const visibleLabel = shortenGraphLabel(node.label);
+            const visibleLabel = shortenGraphLabel(node.label, labelSize.maxChars);
 
             return (
               <g
@@ -480,10 +484,11 @@ export function GraphCanvas({
                 )}
                 <GraphNodeShape type={node.type} stroke={strokeColor} strokeWidth={isSelected ? 3 : 2} />
                 <text
-                  y="24"
+                  y={labelSize.y}
+                  fontSize={labelSize.fontSize}
                   textAnchor="middle"
                   data-node-label={node.id}
-                  className="text-[10px] fill-gray-400 pointer-events-none select-none font-mono"
+                  className="fill-gray-400 pointer-events-none select-none font-mono"
                 >
                   {visibleLabel}
                 </text>
