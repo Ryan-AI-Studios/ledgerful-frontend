@@ -1437,15 +1437,15 @@ test.describe("graph layout and controls", () => {
     const canvas = page.getByRole("group", { name: "Knowledge graph" });
     const id = "file:src/app.ts";
     const node = page.locator(`[data-node-id="${id}"]`);
-    for (let press = 0; press < 12; press++) await page.getByRole("button", { name: "Zoom in" }).click();
+    for (let press = 0; press < 9; press++) await page.getByRole("button", { name: "Zoom in" }).click();
     await node.focus();
     const area = (await canvas.boundingBox())!;
     const centre = async () => {
       const box = (await nodeShapeLocator(page, id).boundingBox())!;
       return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     };
-    // The ring is cut at the left; the label just fits above the bottom edge.
-    const target = { x: area.x + 50, y: area.y + area.height - 185 };
+    // The ring is cut at the left; the label fits above the bottom edge.
+    const target = { x: area.x + 50, y: area.y + area.height - 200 };
     const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
     for (let drag = 0; drag < 20; drag++) {
       const now = await centre();
@@ -1476,8 +1476,7 @@ test.describe("graph layout and controls", () => {
         box.y + box.height - Math.max(label.bottom, ring.y + ring.height),
       );
     };
-    // The label box includes empty space below its letters.
-    await expect.poll(gaps).toBeGreaterThanOrEqual(-8);
+    await expect.poll(gaps).toBeGreaterThanOrEqual(-1);
     expect(Math.abs((await centre()).y - before.y)).toBeLessThan(1);
   });
 

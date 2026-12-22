@@ -41,6 +41,8 @@ interface GraphCanvasProps {
 const DRAG_THRESHOLD = 4;
 const KEY_PAN_STEP = 24;
 const SEARCH_REVEAL_MARGIN = 64;
+/** Space between the edge and a node that had to be moved into view, in CSS pixels. */
+const REVEAL_GAP = 12;
 
 /** The drawn size of a focused node around its centre in CSS pixels: ring and label, nothing more. */
 function focusedNodeRoom(node: PositionedGraphNode, scale: number, labelRoom: number): SideRoom {
@@ -61,10 +63,10 @@ function focusedNodeRoom(node: PositionedGraphNode, scale: number, labelRoom: nu
 function searchMatchRoom(node: PositionedGraphNode, scale: number, labelRoom: number): SideRoom {
   const room = focusedNodeRoom(node, scale, labelRoom);
   return {
-    left: Math.max(SEARCH_REVEAL_MARGIN, room.left),
-    right: Math.max(SEARCH_REVEAL_MARGIN, room.right),
-    top: Math.max(SEARCH_REVEAL_MARGIN, room.top),
-    bottom: Math.max(SEARCH_REVEAL_MARGIN, room.bottom),
+    left: Math.max(SEARCH_REVEAL_MARGIN, room.left + REVEAL_GAP),
+    right: Math.max(SEARCH_REVEAL_MARGIN, room.right + REVEAL_GAP),
+    top: Math.max(SEARCH_REVEAL_MARGIN, room.top + REVEAL_GAP),
+    bottom: Math.max(SEARCH_REVEAL_MARGIN, room.bottom + REVEAL_GAP),
   };
 }
 
@@ -131,10 +133,18 @@ export function GraphCanvas({
   const revealNode = useCallback((node: PositionedGraphNode) => {
     const current = dimensionsRef.current;
     if (current.width <= 0 || current.height <= 0) return;
-    // Only as far as the node needs: more would push others out of view.
-    setViewBox((prev) =>
-      revealPointInView(prev, current.width, current.height, node, focusedNodeRoom(node, prev.scale, labelRoom)),
-    );
+    setViewBox((prev) => {
+      const reveal = (room: SideRoom) => revealPointInView(prev, current.width, current.height, node, room);
+      const room = focusedNodeRoom(node, prev.scale, labelRoom);
+      // Moving a node that is already whole would push others out of a fitted graph.
+      if (reveal(room) === prev) return prev;
+      return reveal({
+        left: room.left + REVEAL_GAP,
+        right: room.right + REVEAL_GAP,
+        top: room.top + REVEAL_GAP,
+        bottom: room.bottom + REVEAL_GAP,
+      });
+    });
   }, [labelRoom]);
 
   // Measure the drawing area with ResizeObserver. Before the reader pans or zooms,
