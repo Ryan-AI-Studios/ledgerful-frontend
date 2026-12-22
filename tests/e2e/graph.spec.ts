@@ -733,13 +733,19 @@ test.describe("graph layout and controls", () => {
 
   test("a link that passes behind a grown label never runs through its letters", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
-    const place = (id: string, x: number, y: number) => ({ id, type: "file" as const, label: `src/${id}/component.ts`, x, y });
+    // The third and fourth node share a column, so their link leaves through the third node's label.
+    const ids = ["a", "b", "c", "d"];
     await openGraph(page, {
-      nodes: [place("middle", 0, 0), place("left", -100, 30), place("right", 100, 30), place("far", 1200, 700)],
-      edges: [{ id: "across", source: "left", target: "right", type: "depends" }],
+      nodes: ids.map((id) => wireNode(id, `src/${id}/component.ts`)),
+      edges: [
+        wireEdge("a", "b", "depends", "first"),
+        wireEdge("b", "c", "depends", "second"),
+        wireEdge("c", "d", "depends", "across"),
+      ],
+      truncated: false,
     });
     await expect(page.locator('path[data-edge-id="across"]')).toHaveCount(1);
-    const result = await page.locator('[data-node-label="middle"]').evaluate((element) => {
+    const result = await page.locator('[data-node-label="c"]').evaluate((element) => {
       const label = element as SVGTextElement;
       const link = document.querySelector<SVGPathElement>('path[data-edge-id="across"]')!;
       const box = label.getBoundingClientRect();
