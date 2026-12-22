@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { GraphNode } from "@/lib/types";
 import { type GraphNodeLink, graphNodeKind } from "@/lib/graph-links";
 import { RiskBadge } from "./RiskBadge";
@@ -13,10 +13,13 @@ interface GraphDetailPanelProps {
   onClose: () => void;
 }
 
-const MAX_LISTED_LINKS = 20;
+const FIRST_LISTED_LINKS = 20;
 
 export function GraphDetailPanel({ node, links, onFollow, onClose }: GraphDetailPanelProps) {
+  const [expandedNodeId, setExpandedNodeId] = useState<string | null>(null);
   if (!node) return null;
+  const showAll = expandedNodeId === node.id;
+  const listed = showAll ? links : links.slice(0, FIRST_LISTED_LINKS);
 
   return (
     <div
@@ -61,8 +64,8 @@ export function GraphDetailPanel({ node, links, onFollow, onClose }: GraphDetail
           {links.length === 0 ? (
             <p className="text-sm text-[var(--color-text-secondary)]">No links in this view</p>
           ) : (
-            <ul className="space-y-1 text-sm">
-              {links.slice(0, MAX_LISTED_LINKS).map((link) => (
+            <ul id="graph-node-links" className="space-y-1 text-sm">
+              {listed.map((link) => (
                 <li key={link.id}>
                   <button
                     type="button"
@@ -73,10 +76,18 @@ export function GraphDetailPanel({ node, links, onFollow, onClose }: GraphDetail
                   </button>
                 </li>
               ))}
-              {links.length > MAX_LISTED_LINKS && (
-                <li className="text-[var(--color-text-secondary)]">and {links.length - MAX_LISTED_LINKS} more</li>
-              )}
             </ul>
+          )}
+          {links.length > FIRST_LISTED_LINKS && (
+            <button
+              type="button"
+              aria-expanded={showAll}
+              aria-controls="graph-node-links"
+              onClick={() => setExpandedNodeId(showAll ? null : node.id)}
+              className="mt-2 min-h-6 text-sm font-medium text-[var(--color-text-primary)] underline underline-offset-2 hover:text-[var(--color-primary)]"
+            >
+              {showAll ? "Show fewer links" : `Show all ${links.length} links`}
+            </button>
           )}
         </div>
 

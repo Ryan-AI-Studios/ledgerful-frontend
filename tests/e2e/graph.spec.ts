@@ -855,6 +855,35 @@ test.describe("graph layout and controls", () => {
     await expect(panel.getByRole("button", { name: "Edit src/target.rs affects this", exact: true })).toBeVisible();
   });
 
+  test("every link of a busy node can be listed and followed by keyboard", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const leaves = Array.from({ length: 45 }, (_, i) => `src/leaf-${String(i).padStart(2, "0")}.ts`);
+    await openGraph(page, {
+      nodes: [wireNode("hub", "src/hub.ts"), ...leaves.map((label) => wireNode(label, label))],
+      edges: leaves.map((label) => wireEdge("hub", label, "depends", `to-${label}`)),
+      truncated: false,
+    });
+    await page.locator('[data-node-id="hub"]').focus();
+    await page.keyboard.press("Enter");
+    const panel = page.getByRole("complementary", { name: "Node Details" });
+    const links = panel.locator("#graph-node-links button");
+    await expect(links).toHaveCount(20);
+    const toggle = panel.getByRole("button", { name: "Show all 45 links" });
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(links).toHaveCount(45);
+    const fewer = panel.getByRole("button", { name: "Show fewer links" });
+    await expect(fewer).toBeFocused();
+    await expect(fewer).toHaveAttribute("aria-expanded", "true");
+    for (const label of leaves) await expect(panel).toContainText(label);
+    await links.last().focus();
+    await page.keyboard.press("Enter");
+    const followed = await page.evaluate(() => document.activeElement?.getAttribute("data-node-id"));
+    expect(leaves).toContain(followed);
+    await expect(panel.getByRole("heading", { name: followed!, exact: true })).toBeVisible();
+    await expect(links).toHaveCount(1);
+  });
+
   test("the down arrow moves from the search box to the match and Escape returns", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openGraph(page, sevenNodeGraph());
