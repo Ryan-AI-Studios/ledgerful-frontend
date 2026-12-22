@@ -546,6 +546,32 @@ function nodeShapeLocator(page: Page, nodeId: string) {
   return page.locator(`[data-node-id="${nodeId}"] [data-node-shape="true"]`);
 }
 
+async function nodeCentre(page: Page, nodeId: string) {
+  const box = (await nodeShapeLocator(page, nodeId).boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** Drag the graph by its background until the centre of a node is at `target`. */
+async function dragNodeTo(page: Page, nodeId: string, target: { x: number; y: number }) {
+  const area = (await page.getByRole("group", { name: "Knowledge graph" }).boundingBox())!;
+  const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+  for (let drag = 0; drag < 20; drag++) {
+    const now = await nodeCentre(page, nodeId);
+    const dx = Math.max(-200, Math.min(200, target.x - now.x));
+    const dy = Math.max(-100, Math.min(100, target.y - now.y));
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) break;
+    await page.mouse.move(middle.x, middle.y);
+    await page.mouse.down();
+    // Pass the drag threshold first, also for a short last step.
+    await page.mouse.move(middle.x + 20, middle.y + 20);
+    await page.mouse.move(middle.x + dx, middle.y + dy);
+    await page.mouse.up();
+  }
+  const end = await nodeCentre(page, nodeId);
+  expect(Math.abs(end.x - target.x)).toBeLessThan(2);
+  expect(Math.abs(end.y - target.y)).toBeLessThan(2);
+}
+
 test.describe("graph layout and controls", () => {
   test("draws a coordinate-free seven-node graph with distinct positions, live badge and two nonzero links at 1440px", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -1440,28 +1466,10 @@ test.describe("graph layout and controls", () => {
     for (let press = 0; press < 9; press++) await page.getByRole("button", { name: "Zoom in" }).click();
     await node.focus();
     const area = (await canvas.boundingBox())!;
-    const centre = async () => {
-      const box = (await nodeShapeLocator(page, id).boundingBox())!;
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    };
+    const centre = () => nodeCentre(page, id);
     // The ring is cut at the left; the label fits above the bottom edge.
-    const target = { x: area.x + 50, y: area.y + area.height - 200 };
-    const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
-    for (let drag = 0; drag < 20; drag++) {
-      const now = await centre();
-      const dx = Math.max(-200, Math.min(200, target.x - now.x));
-      const dy = Math.max(-100, Math.min(100, target.y - now.y));
-      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) break;
-      await page.mouse.move(middle.x, middle.y);
-      await page.mouse.down();
-      // Pass the drag threshold first, also for a short last step.
-      await page.mouse.move(middle.x + 20, middle.y + 20);
-      await page.mouse.move(middle.x + dx, middle.y + dy);
-      await page.mouse.up();
-    }
+    await dragNodeTo(page, id, { x: area.x + 50, y: area.y + area.height - 200 });
     const before = await centre();
-    expect(Math.abs(before.x - target.x)).toBeLessThan(2);
-    expect(Math.abs(before.y - target.y)).toBeLessThan(2);
 
     await page.mouse.click(before.x, before.y);
     await expect(node).toHaveAttribute("aria-pressed", "true");
@@ -1479,6 +1487,56 @@ test.describe("graph layout and controls", () => {
     // A node that had to move does not end up right at the edge.
     await expect.poll(gaps).toBeGreaterThanOrEqual(4);
     expect(Math.abs((await centre()).y - before.y)).toBeLessThan(1);
+  });
+
+  test("clicking a node in a low drawing area at full zoom keeps its whole ring in view", async ({ page }) => {
+    // The ring is 425 px high at full zoom and the drawing area 428 px.
+    await page.setViewportSize({ width: 1440, height: 839 });
+    await openGraph(page, sevenNodeGraph());
+    const canvas = page.getByRole("group", { name: "Knowledge graph" });
+    const id = "file:src/app.ts";
+    const node = page.locator(`[data-node-id="${id}"]`);
+    await canvas.focus();
+    for (let press = 0; press < 30 && (await readViewState(page)).scale < 9.99; press++) await page.keyboard.press("+");
+    const scale = (await readViewState(page)).scale;
+    expect(scale).toBeCloseTo(10, 1);
+    await node.focus();
+    const area = (await canvas.boundingBox())!;
+    const ring = 21.25 * scale;
+    expect(area.height).toBeGreaterThan(2 * ring);
+    expect(area.height).toBeLessThan(2 * ring + 6);
+    // The label is cut at the left, so the click has to move the node.
+    await dragNodeTo(page, id, { x: area.x + 250, y: area.y + 220 });
+    const before = await nodeCentre(page, id);
+    await page.mouse.click(before.x, before.y);
+    await expect(node).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(async () => (await nodeCentre(page, id)).x - before.x).toBeGreaterThan(10);
+    const after = await nodeCentre(page, id);
+    const now = (await canvas.boundingBox())!;
+    expect(after.y - ring - now.y).toBeGreaterThanOrEqual(-1);
+    expect(now.y + now.height - (after.y + ring)).toBeGreaterThanOrEqual(-1);
+  });
+
+  test("Enter brings the only match back after the reader moved the graph", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, sevenNodeGraph());
+    const search = page.getByRole("searchbox", { name: "Search files and changes" });
+    await search.fill("tx-1");
+    await expect(page.getByTestId("graph-search-status")).toHaveText("1 of 1 matches");
+    const canvas = page.getByRole("group", { name: "Knowledge graph" });
+    const inView = async () => {
+      const area = (await canvas.boundingBox())!;
+      const at = await nodeCentre(page, "change:tx-1");
+      return at.x > area.x && at.x < area.x + area.width;
+    };
+    await canvas.focus();
+    for (let press = 0; press < 80 && (await inView()); press++) await page.keyboard.press("ArrowRight");
+    expect(await inView()).toBe(false);
+    await search.focus();
+    expect(await inView()).toBe(false);
+    await search.press("Enter");
+    await expect.poll(inView).toBe(true);
+    await expect(page.getByTestId("graph-search-status")).toHaveText("1 of 1 matches");
   });
 
   test("a resize leaves the fitted graph alone when a node with a long name has focus", async ({ page }) => {

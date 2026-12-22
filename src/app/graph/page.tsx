@@ -30,6 +30,7 @@ export default function GraphPage() {
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+  const [revealRequest, setRevealRequest] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(() => {
@@ -130,6 +131,8 @@ export default function GraphPage() {
     if (event.key !== "Enter") return;
     event.preventDefault();
     if (matches.length === 0) return;
+    // With one match the index stays the same, and the reader still wants to see it.
+    setRevealRequest((current) => current + 1);
     setActiveMatchIndex((current) => stepSearchIndex(current % matches.length, matches.length, event.shiftKey ? -1 : 1));
   };
 
@@ -225,6 +228,7 @@ export default function GraphPage() {
                 searchActive={searchActive}
                 searchMatchIds={matchIds}
                 activeMatchId={activeMatch?.id ?? null}
+                revealRequest={revealRequest}
               />
             ) : null}
           </div>

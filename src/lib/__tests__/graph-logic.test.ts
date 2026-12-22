@@ -8,6 +8,7 @@ import {
   keepPointInView,
   revealPointInView,
   withGap,
+  growRoom,
   revealPointReadably,
   GRAPH_READABLE_SCALE,
   preserveViewCentre,
@@ -135,6 +136,15 @@ describe("Graph Utils", () => {
       const room = { left: 20, right: 20, top: 160, bottom: 260 };
       expect(withGap(room, 12, 400, 300)).toEqual({ left: 32, right: 32, top: 160, bottom: 260 });
       expect(withGap({ ...room, bottom: 130 }, 12, 400, 300)).toEqual({ left: 32, right: 32, top: 165, bottom: 135 });
+    });
+
+    it("grows a room only from space that is left over", () => {
+      const room = { left: 50, right: 50, top: 100, bottom: 160 };
+      const wanted = { left: 64, right: 64, top: 112, bottom: 172 };
+      expect(growRoom(room, wanted, 400, 300)).toEqual(wanted);
+      // 6 px are left of the 24 that the two sides want.
+      expect(growRoom(room, wanted, 400, 266)).toEqual({ left: 64, right: 64, top: 103, bottom: 163 });
+      expect(growRoom(room, wanted, 400, 200)).toEqual({ left: 64, right: 64, top: 100, bottom: 160 });
     });
 
     it("gives a point back only what a resize took from it", () => {
