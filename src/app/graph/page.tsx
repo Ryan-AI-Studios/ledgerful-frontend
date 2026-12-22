@@ -9,7 +9,7 @@ import { GraphDetailPanel } from "@/components/GraphDetailPanel";
 import { GraphLegend } from "@/components/GraphLegend";
 import { DataSourceBadge } from "@/components/DataSourceBadge";
 import { GRAPH_NODE_LIMIT } from "@/lib/api/graph";
-import { graphNodeLinks } from "@/lib/graph-links";
+import { graphNodeLinks, undrawnLinksText } from "@/lib/graph-links";
 import { layoutGraph, readingOrderNodes } from "@/lib/graph-layout";
 import { searchGraphNodes, searchMessage, stepSearchIndex } from "@/lib/graph-search";
 import { Search, Info, AlertCircle, RefreshCw } from "lucide-react";
@@ -54,6 +54,8 @@ export default function GraphPage() {
     () => (state.status === "ready" ? layoutGraph(state.data) : null),
     [state],
   );
+
+  const undrawnText = undrawnLinksText(layout?.undrawnEdges.length ?? 0);
 
   const orderedNodes = useMemo(
     () => (layout ? readingOrderNodes(layout.nodes) : []),
@@ -143,6 +145,7 @@ export default function GraphPage() {
               {state.data.nodes.length} nodes · {state.data.edges.length} edges
               {state.data.nodes.length >= GRAPH_NODE_LIMIT && ` · at most ${GRAPH_NODE_LIMIT} nodes are shown`}
             </span>
+            {undrawnText && <span className="text-sm text-[var(--color-text-secondary)]">{undrawnText}</span>}
           </>
         )}
       </div>

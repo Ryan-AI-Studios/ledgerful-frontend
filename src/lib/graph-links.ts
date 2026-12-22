@@ -45,3 +45,10 @@ export function graphNodeLinks(data: GraphData, nodeId: string): GraphNodeLink[]
   }
   return [...outgoing, ...incoming];
 }
+
+/** Tells the reader when the picture leaves links out. The node details still list every link. */
+export function undrawnLinksText(count: number): string | null {
+  if (count === 0) return null;
+  const links = count === 1 ? "1 link is" : `${count} links are`;
+  return `${links} not drawn because no clear path was found. Select a node to see all of its links.`;
+}

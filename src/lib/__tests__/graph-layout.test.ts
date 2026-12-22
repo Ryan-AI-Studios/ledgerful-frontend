@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GraphData, GraphEdge, GraphNode } from "../types";
 import {
+  buildLayout,
   layoutGraph,
   sampleEdgePath,
   shortenGraphLabel,
@@ -238,6 +239,7 @@ describe("empty, single and order independence", () => {
     const expected = {
       nodes: [],
       edges: [],
+      undrawnEdges: [],
       bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 0, height: 0 },
     };
     expect(layoutGraph({ nodes: [], edges: [] })).toEqual(expected);
@@ -591,6 +593,7 @@ describe("link routing stays clear of other nodes", () => {
     const edges = nodes.slice(1).map((target, index) => edge(`e${index}`, "n000", target.id, "depends"));
     const layout = layoutGraph({ nodes, edges });
     expect(layout.edges).toHaveLength(199);
+    expect(layout.undrawnEdges).toEqual([]);
     expectLinksClearOfOtherNodes(layout);
   });
 
@@ -633,6 +636,22 @@ describe("link routing stays clear of other nodes", () => {
     const layout = layoutGraph({ nodes, edges: [edge("far", "n33", "n00"), edge("self", "n33", "n33")] });
     expect(layout.nodes.find((n) => n.id === "n33")).not.toMatchObject({ x: 280, y: 144 });
     expect(layout.edges).toHaveLength(2);
+    expectLinksClearOfOtherNodes(layout);
+  });
+
+  it("reports a link with no clear route instead of drawing it through a node", () => {
+    const nodes: GraphNode[] = [];
+    const positions = new Map<string, { x: number; y: number }>();
+    for (let row = 0; row < 7; row++) {
+      for (let col = 0; col < 7; col++) {
+        nodes.push(node(`n${row}${col}`));
+        positions.set(`n${row}${col}`, { x: col * 80 + (row % 2) * 40, y: row * 48 });
+      }
+    }
+    const links = [edge("far", "n33", "n00"), edge("near", "n33", "n34")];
+    const layout = buildLayout(nodes, links, positions);
+    expect(layout.undrawnEdges).toEqual([links[0]]);
+    expect(layout.edges.map((link) => link.id)).toEqual(["near"]);
     expectLinksClearOfOtherNodes(layout);
   });
 

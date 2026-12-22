@@ -40,6 +40,8 @@ export interface GraphLayoutBounds {
 export interface GraphLayout {
   nodes: PositionedGraphNode[];
   edges: PositionedGraphEdge[];
+  /** Links with no path clear of other nodes. They are never drawn, so the page must say so. */
+  undrawnEdges: GraphEdge[];
   bounds: GraphLayoutBounds;
 }
 
@@ -862,8 +864,7 @@ interface RoutedEdge {
 function routeEdges(
   nodes: PositionedGraphNode[],
   edges: GraphEdge[],
-  requireClear: boolean,
-): PositionedGraphEdge[] | null {
+): Pick<GraphLayout, "edges" | "undrawnEdges"> {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const lattice = buildLattice(nodes);
   if (lattice.nx * lattice.ny <= 4096) {
@@ -886,6 +887,7 @@ function routeEdges(
   const groupCurveControls = new Map<string, Set<string>>();
 
   const routed: RoutedEdge[] = [];
+  const undrawnEdges: GraphEdge[] = [];
   for (const edge of edges) {
     const source = byId.get(edge.source)!;
     const target = byId.get(edge.target)!;
@@ -965,11 +967,9 @@ function routeEdges(
     }
 
     if (!segments) {
-      // No clear route: these positions cannot be drawn without crossing a node.
-      if (requireClear) return null;
-      // The generated grid keeps a free lane around every node, so this is not
-      // expected there. A crossing link would still tell more than no graph.
-      segments = [{ kind: "L", x: target.x, y: target.y }];
+      // A line through another node would show a link that does not exist.
+      undrawnEdges.push(edge);
+      continue;
     }
 
     routed.push({
@@ -982,7 +982,7 @@ function routeEdges(
     });
   }
 
-  return routed.map(({ edge, x1, y1, x2, y2, segments }) => ({
+  const drawn = routed.map(({ edge, x1, y1, x2, y2, segments }) => ({
     ...edge,
     x1,
     y1,
@@ -992,6 +992,7 @@ function routeEdges(
     segments,
     curved: segments.length > 1 || segments.some((segment) => segment.kind !== "L"),
   }));
+  return { edges: drawn, undrawnEdges };
 }
 
 /** Sample points along the actual drawn link path, every `step` world units. */
@@ -1038,21 +1039,19 @@ export function sampleEdgePath(edge: PositionedGraphEdge, step: number = CURVE_S
   return points;
 }
 
-function buildLayout(
+/** Places the nodes exactly as given and draws every link that has a clear route. */
+export function buildLayout(
   nodes: GraphNode[],
   edges: GraphEdge[],
   positions: Map<string, Point>,
-  requireClear: boolean,
-): GraphLayout | null {
+): GraphLayout {
   const positioned: PositionedGraphNode[] = nodes.map((node) => {
     const point = positions.get(node.id)!;
     return { ...node, x: point.x, y: point.y };
   });
-  const routed = routeEdges(positioned, edges, requireClear);
-  if (!routed) return null;
   return {
     nodes: positioned,
-    edges: routed,
+    ...routeEdges(positioned, edges),
     bounds: makeBounds(positioned),
   };
 }
@@ -1062,7 +1061,8 @@ function buildLayout(
  * A complete usable supplied layout (finite, in-range, visually separated, with a clear route for every link)
  * is kept verbatim.
  * Otherwise nodes are sorted by id: connected components follow relationship layers and share a compact snake grid.
- * Edges are routed from the pure result so no link crosses another node's shape; duplicate pairs and self links
+ * Edges are routed from the pure result so no link crosses another node's shape (one without a clear route is
+ * reported in `undrawnEdges` instead of drawn); duplicate pairs and self links
  * stay separate and visible. Input objects are never mutated and the result does not depend on input order.
  */
 export function layoutGraph(data: GraphData): GraphLayout {
@@ -1073,6 +1073,7 @@ export function layoutGraph(data: GraphData): GraphLayout {
     .filter((edge) => known.has(edge.source) && known.has(edge.target))
     .sort(compareEdges);
   const supplied = suppliedPositions(nodes);
-  const kept = supplied && buildLayout(nodes, edges, supplied, true);
-  return kept ?? buildLayout(nodes, edges, autoPositions(ids, edges), false)!;
+  const kept = supplied && buildLayout(nodes, edges, supplied);
+  if (kept && kept.undrawnEdges.length === 0) return kept;
+  return buildLayout(nodes, edges, autoPositions(ids, edges));
 }

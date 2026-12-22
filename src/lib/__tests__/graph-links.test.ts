@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GraphData } from "../types";
-import { graphNodeKind, graphNodeLinks } from "../graph-links";
+import { graphNodeKind, graphNodeLinks, undrawnLinksText } from "../graph-links";
 
 const data: GraphData = {
   nodes: [
@@ -17,6 +17,12 @@ const data: GraphData = {
 };
 
 describe("graph node links in words", () => {
+  it("says how many links the picture leaves out, and nothing when it leaves out none", () => {
+    expect(undrawnLinksText(0)).toBeNull();
+    expect(undrawnLinksText(1)).toContain("1 link is not drawn");
+    expect(undrawnLinksText(3)).toContain("3 links are not drawn");
+  });
+
   it("names each link from the point of view of the node and skips missing ends", () => {
     expect(graphNodeLinks(data, "b").map(({ text, otherId }) => [text, otherId])).toEqual([
       ["calls itself", "b"],
