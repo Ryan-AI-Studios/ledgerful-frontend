@@ -16,9 +16,11 @@ import {
   CheckCircle2,
   AlertTriangle,
   XCircle,
+  MinusCircle,
 } from "lucide-react";
 
-type Status = "ok" | "warning" | "error";
+/** "info" is neutral: a choice such as "Off", not a failure. */
+type Status = "ok" | "warning" | "error" | "info";
 
 interface StatusCheck {
   name: string;
@@ -30,19 +32,59 @@ const statusIcon: Record<Status, typeof CheckCircle2> = {
   ok: CheckCircle2,
   warning: AlertTriangle,
   error: XCircle,
+  info: MinusCircle,
 };
 
 const statusTextClass: Record<Status, string> = {
   ok: "text-[var(--color-success)]",
   warning: "text-[var(--color-warning)]",
   error: "text-[var(--color-danger)]",
+  info: "text-[var(--color-text-secondary)]",
 };
 
 const statusBorderClass: Record<Status, string> = {
   ok: "border-[var(--color-success)]",
   warning: "border-[var(--color-warning)]",
   error: "border-[var(--color-danger)]",
+  info: "border-[var(--color-border)]",
 };
+
+type ModelCheck = Pick<StatusCheck, "status" | "detail">;
+
+function reachability(reachable: boolean): ModelCheck {
+  return reachable
+    ? { status: "ok", detail: "reachable" }
+    : { status: "warning", detail: "unreachable" };
+}
+
+function embeddingCheck(data: StatusResponse): ModelCheck {
+  if (data.embeddingState === "not_set") return { status: "info", detail: "Not set up" };
+  return reachability(data.embeddingState ? data.embeddingState === "reachable" : data.embeddingModelReachable);
+}
+
+function completionCheck(data: StatusResponse): ModelCheck {
+  const { answers } = data;
+  switch (answers?.state) {
+    case "off":
+      return { status: "info", detail: "Off" };
+    case "not_set":
+      return { status: "info", detail: "Not set up" };
+    case "cloud": {
+      const name = answers.name ?? "Cloud service";
+      return answers.keyMissing
+        ? { status: "warning", detail: `${name} · API key or settings missing` }
+        : { status: "info", detail: `${name} · cloud service` };
+    }
+    case "listed":
+      return { status: "info", detail: answers.name ? `Listed services: ${answers.name}` : "Listed services" };
+    case "local": {
+      const check = reachability(data.completionModelReachable);
+      return answers.name ? { ...check, detail: `${answers.name} · ${check.detail}` } : check;
+    }
+    default:
+      return reachability(data.completionModelReachable);
+  }
+}
 
 function buildChecks(data: StatusResponse): StatusCheck[] {
   return [
@@ -69,16 +111,8 @@ function buildChecks(data: StatusResponse): StatusCheck[] {
           ? "ledger counts unavailable"
           : `${data.pendingTransactions} pending · ${data.unauditedDrift} unaudited drift`,
     },
-    {
-      name: "Embedding model",
-      status: data.embeddingModelReachable ? "ok" : "warning",
-      detail: data.embeddingModelReachable ? "reachable" : "unreachable",
-    },
-    {
-      name: "Completion model",
-      status: data.completionModelReachable ? "ok" : "warning",
-      detail: data.completionModelReachable ? "reachable" : "unreachable",
-    },
+    { name: "Embedding model", ...embeddingCheck(data) },
+    { name: "Completion model", ...completionCheck(data) },
   ];
 }
 
@@ -191,9 +225,9 @@ export default function StatusPage() {
                 return (
                   <li
                     key={check.name}
-                    className="py-3 flex items-start justify-between"
+                    className="py-3 flex items-start justify-between gap-3"
                   >
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
                       <Icon
                         className={cn(
                           "w-5 h-5 flex-shrink-0 mt-0.5",
@@ -201,18 +235,18 @@ export default function StatusPage() {
                         )}
                         aria-hidden="true"
                       />
-                      <div>
+                      <div className="min-w-0">
                         <div className="text-sm font-medium text-[var(--color-text-primary)]">
                           {check.name}
                         </div>
-                        <div className="text-sm text-[var(--color-text-secondary)]">
+                        <div className="text-sm text-[var(--color-text-secondary)] break-words">
                           {check.detail}
                         </div>
                       </div>
                     </div>
                     <span
                       className={cn(
-                        "text-[0.6875rem] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border",
+                        "flex-shrink-0 text-[0.6875rem] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border",
                         statusTextClass[check.status],
                         statusBorderClass[check.status],
                       )}

@@ -140,6 +140,9 @@ async function assertPair(page: Page, summary: string, expected: Fixture) {
   await trigger.press("Enter");
   const panel = page.getByRole("region", { name: "Change evidence" });
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  const heading = panel.getByRole("heading", { name: "Change evidence", exact: true });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
   await expect(panel.getByText(expected.repoName, { exact: true })).toBeVisible();
   await expect(panel.getByText(expected.head, { exact: true })).toBeVisible();
   await expect(panel.getByText(expected.base, { exact: true })).toBeVisible();

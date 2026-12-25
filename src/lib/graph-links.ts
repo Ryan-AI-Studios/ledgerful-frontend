@@ -53,7 +53,8 @@ export function partialGraphText(nodeCount: number, truncated: boolean | undefin
       ? `only part of the graph is shown, at most ${limit} nodes`
       : "only part of the graph is shown";
   }
-  return nodeCount >= limit ? `at most ${limit} nodes are shown` : null;
+  // Guess from the count only when the Engine did not say.
+  return truncated === undefined && nodeCount >= limit ? `at most ${limit} nodes are shown` : null;
 }
 
 /** Tells the reader when the picture leaves links out. The node details still list every link. */

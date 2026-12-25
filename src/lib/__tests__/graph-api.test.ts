@@ -119,6 +119,27 @@ describe("fetchGraph edge identity", () => {
     expect((await fetchGraph()).data.truncated).toBe(true);
   });
 
+  async function loadBody(body: unknown) {
+    setAuthToken("fixture-graph-token");
+    mockFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }),
+    );
+    return (await fetchGraph()).data;
+  }
+
+  it("leaves truncated unknown when the Engine did not say", async () => {
+    const data = await loadBody({ nodes: [], edges: [] });
+    expect(data.truncated).toBeUndefined();
+  });
+
+  it("reads the notice as text and ignores anything else", async () => {
+    const notice = "Run `ledgerful index` to refresh the graph.";
+    expect((await loadBody({ ...wireGraph([]), notice })).notice).toBe(notice);
+    for (const bad of [null, "  ", 7, { text: notice }]) {
+      expect(await loadBody({ ...wireGraph([]), notice: bad })).not.toHaveProperty("notice");
+    }
+  });
+
   it("avoids collisions between generated ids and real provenance ids", async () => {
     const data = await load([
       { source: "a", target: "b", relation: "depends", provenance_id: "e1" },

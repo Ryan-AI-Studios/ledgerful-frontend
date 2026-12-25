@@ -9,6 +9,7 @@ import { ChangeEvidencePanel } from "@/components/ChangeEvidencePanel";
 import { ChangeEntry, fetchChanges } from "@/lib/changes-data";
 import { changeRowKey } from "@/lib/api/changes";
 import { DataSource } from "@/lib/fallback";
+import { matchesRiskFilter, type RiskFilter } from "@/lib/risk";
 import { AlertCircle, RefreshCw, ArrowRight } from "lucide-react";
 
 type ChangesState =
@@ -24,14 +25,16 @@ export default function ChangesPage() {
   const [daysIndex, setDaysIndex] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
   const panelId = useId();
   const listControl = useRef<HTMLSelectElement>(null);
   const evidenceTriggers = useRef(new Map<string, HTMLButtonElement>());
   const days = DAY_STEPS[daysIndex] ?? DAY_STEPS[DAY_STEPS.length - 1];
   const canLoadMore = daysIndex < DAY_STEPS.length - 1;
-  const selected = state.status === "ready"
-    ? state.data.find((row) => changeRowKey(row) === selectedKey)
-    : undefined;
+  const rows = state.status === "ready"
+    ? state.data.filter((row) => matchesRiskFilter(row.risk, riskFilter))
+    : [];
+  const selected = rows.find((row) => changeRowKey(row) === selectedKey);
 
   useEffect(() => {
     if (!selectedKey || selected || state.status === "loading") return;
@@ -41,6 +44,21 @@ export default function ChangesPage() {
     }, 0);
     return () => clearTimeout(reset);
   }, [selectedKey, selected, state.status]);
+
+  // Runs when the reader opens a row, not when a reload remounts the open panel.
+  useEffect(() => {
+    if (!selectedKey) return;
+    const panel = document.getElementById(panelId);
+    document.getElementById(`${panelId}-title`)?.focus({ preventScroll: true });
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    panel?.scrollIntoView?.({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+  }, [selectedKey, panelId]);
+
+  function changeRiskFilter(filter: RiskFilter) {
+    setRiskFilter(filter);
+    // Close here, so that focus stays on the filter.
+    if (selected && !matchesRiskFilter(selected.risk, filter)) setSelectedKey(null);
+  }
 
   function closeEvidence() {
     if (selectedKey) evidenceTriggers.current.get(selectedKey)?.focus();
@@ -166,19 +184,21 @@ export default function ChangesPage() {
       </div>
       <div className="bg-[var(--color-surface-alt)] border border-[var(--color-border)] rounded-lg p-6">
         <div className="flex items-center justify-between mb-4">
-          <div className="text-sm text-[var(--color-text-muted)]">
-            Last {days} days · {state.status === "ready" ? state.data.length : 0} changes · sorted by risk then time
+          <div role="status" className="text-sm text-[var(--color-text-muted)]">
+            Last {days} days ·{" "}
+            {state.status === "ready" && `${riskFilter === "all" ? state.data.length : `${rows.length} of ${state.data.length}`} changes · `}
+            sorted by risk then time
           </div>
           <div className="flex items-center gap-2">
             <select
               className="h-8 px-2 rounded-md bg-[var(--color-surface)] border border-[var(--color-border-muted)] text-sm text-[var(--color-text-primary)]"
               aria-label="Filter by risk"
-              disabled
-              title="Risk filter not wired yet"
+              value={riskFilter}
+              onChange={(e) => changeRiskFilter(e.target.value as RiskFilter)}
             >
-              <option>All risks</option>
-              <option>HIGH, MEDIUM</option>
-              <option>LOW, TRIVIAL</option>
+              <option value="all">All risks</option>
+              <option value="high-medium">High and medium</option>
+              <option value="low-trivial">Low and trivial</option>
             </select>
             <select
               className="h-8 px-2 rounded-md bg-[var(--color-surface)] border border-[var(--color-border-muted)] text-sm text-[var(--color-text-primary)]"
@@ -226,7 +246,12 @@ export default function ChangesPage() {
           </div>
         ) : (
           <>
-            <DataTable columns={columns} rows={state.data} getRowKey={changeRowKey} />
+            <DataTable
+              columns={columns}
+              rows={rows}
+              getRowKey={changeRowKey}
+              emptyMessage={state.data.length > 0 ? "No changes match this risk filter." : undefined}
+            />
             {selected ? (
               <ChangeEvidencePanel
                 key={changeRowKey(selected)}
