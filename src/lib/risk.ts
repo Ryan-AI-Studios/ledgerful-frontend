@@ -3,6 +3,15 @@ import type { RiskLevel } from "./types";
 /** Dashboard/ledger/changes risk after normalization. Missing/unknown ≠ LOW. */
 export type NormalizedRisk = RiskLevel | "UNKNOWN";
 
+/** The `/changes` risk filter. UNKNOWN belongs to neither group, only to "all". */
+export type RiskFilter = "all" | "high-medium" | "low-trivial";
+
+export function matchesRiskFilter(risk: NormalizedRisk, filter: RiskFilter): boolean {
+  if (filter === "high-medium") return risk === "HIGH" || risk === "MEDIUM";
+  if (filter === "low-trivial") return risk === "LOW" || risk === "TRIVIAL";
+  return true;
+}
+
 /**
  * Shared risk normalizer for changes, dashboard, and ledger mappers.
  * Null/empty/unrecognized strings become `"UNKNOWN"` — never silently LOW.

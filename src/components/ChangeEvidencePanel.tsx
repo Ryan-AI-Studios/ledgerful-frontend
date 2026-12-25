@@ -289,7 +289,10 @@ export function ChangeEvidencePanel({
       className="mt-4 space-y-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-alt)] p-4 text-sm text-[var(--color-text-secondary)]">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 id={headingId} className="text-lg font-semibold text-[var(--color-text-primary)]">Change evidence</h2>
+          <h2 id={headingId} tabIndex={-1}
+            className="rounded-sm text-lg font-semibold text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]">
+            Change evidence
+          </h2>
           <p className="break-words">{row.summary}</p>
         </div>
         <button type="button" className={buttonClass} onClick={onClose}>Close evidence</button>

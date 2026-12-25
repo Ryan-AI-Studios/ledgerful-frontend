@@ -27,7 +27,8 @@ describe("graph node links in words", () => {
     expect(partialGraphText(12, false, 200)).toBeNull();
     expect(partialGraphText(12, undefined, 200)).toBeNull();
     expect(partialGraphText(12, true, 200)).toBe("only part of the graph is shown");
-    expect(partialGraphText(200, false, 200)).toBe("at most 200 nodes are shown");
+    expect(partialGraphText(200, false, 200)).toBeNull();
+    expect(partialGraphText(200, undefined, 200)).toBe("at most 200 nodes are shown");
     expect(partialGraphText(200, true, 200)).toBe("only part of the graph is shown, at most 200 nodes");
   });
 

@@ -106,5 +106,10 @@ export async function fetchGraph(): Promise<GraphData> {
   // A link to a node that was not sent can be neither drawn nor followed, so it is not counted.
   const known = new Set(nodes.map((node) => node.id));
   const edges = received.filter((edge) => known.has(edge.source) && known.has(edge.target));
-  return { nodes, edges, truncated: data.truncated === true || edges.length < received.length };
+  const result: GraphData = { nodes, edges };
+  const dropped = edges.length < received.length;
+  if (typeof data.truncated === "boolean" || dropped) result.truncated = data.truncated === true || dropped;
+  const notice = metadataText(data, "notice");
+  if (notice) result.notice = notice;
+  return result;
 }

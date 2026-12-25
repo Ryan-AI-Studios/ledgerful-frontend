@@ -12,7 +12,7 @@ import { GRAPH_NODE_LIMIT } from "@/lib/api/graph";
 import { graphNodeLinks, partialGraphText, undrawnLinksText } from "@/lib/graph-links";
 import { layoutGraph, readingOrderNodes } from "@/lib/graph-layout";
 import { searchGraphNodes, searchMessage, stepSearchIndex } from "@/lib/graph-search";
-import { Search, Info, AlertCircle, RefreshCw } from "lucide-react";
+import { Search, Info, AlertCircle, AlertTriangle, RefreshCw } from "lucide-react";
 
 type GraphState =
   | { status: "loading" }
@@ -157,6 +157,16 @@ export default function GraphPage() {
       </div>
 
       <div className="flex flex-col gap-4">
+        {state.status === "ready" && state.data.notice && (
+          <p
+            role="note"
+            className="flex items-start gap-2 rounded-md border border-[var(--color-warning-muted)] bg-[var(--color-surface-alt)] p-3 text-sm text-[var(--color-text-primary)]"
+          >
+            <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-[var(--color-warning)]" aria-hidden="true" />
+            <span className="min-w-0 break-words">{state.data.notice}</span>
+          </p>
+        )}
+
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative w-full sm:w-64">
             <Search

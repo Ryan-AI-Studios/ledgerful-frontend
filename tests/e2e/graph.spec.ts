@@ -26,6 +26,7 @@ interface WireGraph {
   nodes: WireNode[];
   edges: WireEdge[];
   truncated: boolean;
+  notice?: string | null;
 }
 
 interface NodePosition {
@@ -252,7 +253,12 @@ async function fulfillJson(route: Route, body: unknown, status = 200) {
 async function installNetworkWatch(
   page: Page,
   graph: WireGraph,
-  options: { graphStatus?: number; graphReady?: Promise<void> } = {},
+  options: {
+    graphStatus?: number;
+    graphReady?: Promise<void>;
+    status?: Record<string, unknown>;
+    changes?: unknown[];
+  } = {},
 ): Promise<BrowserWatch> {
   const watch: BrowserWatch = {
     remote: new Set<string>(),
@@ -310,7 +316,15 @@ async function installNetworkWatch(
           embedding_model_reachable: true,
           completion_model_reachable: true,
           is_demo: false,
+          ...options.status,
         });
+        return;
+      case "/api/changes":
+        await fulfillJson(
+          route,
+          options.changes ?? { error: true, status: 404, message: "Not found" },
+          options.changes ? 200 : 404,
+        );
         return;
       case "/api/session":
         await fulfillJson(route, {
@@ -424,6 +438,38 @@ async function readPathGeometry(page: Page) {
       };
     }),
   );
+}
+
+/** Sign in on a page other than the graph, with a mocked API. */
+async function openPage(
+  page: Page,
+  route: "/changes" | "/status",
+  options: { status?: Record<string, unknown>; changes?: unknown[] },
+) {
+  await installNetworkWatch(page, emptyGraph(), options);
+  await page.addInitScript(() => window.localStorage.setItem("ledgerful:onboarding-completed", "true"));
+  await page.goto(`${serverOrigin}${route}`);
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  await page.getByPlaceholder("Auth token").fill(AUTH_TOKEN);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByLabel("Data source: live")).toBeVisible();
+}
+
+/** Fifteen rows, so that the evidence panel opens below the window. */
+function fifteenChanges() {
+  const risks = ["HIGH", "MEDIUM", "LOW", "TRIVIAL", "UNKNOWN"];
+  return Array.from({ length: 15 }, (_, index) => ({
+    id: `change-${index}`,
+    path: `src/file-${index}.ts`,
+    summary: `Edit number ${index}.`,
+    author: "Fixtures",
+    timeAgo: "now",
+    status: "Modified",
+    risk: risks[index % risks.length],
+    fileCount: 1,
+    additions: 1,
+    deletions: 0,
+  }));
 }
 
 /** Contrast between a drawn border and the drawing area behind it. */
@@ -1724,5 +1770,114 @@ test.describe("graph layout and controls", () => {
     await panel.getByRole("button", { name: "Close details", exact: true }).click();
     await expect(panel).toHaveCount(0);
     await expect(page.locator('[data-node-id="ai:attribution-1"]')).toBeFocused();
+  });
+});
+
+test.describe("true states and working controls", () => {
+  test("the risk filter works by name, counts, and closes a filtered-away panel", async ({ page }) => {
+    await openPage(page, "/changes", { changes: fifteenChanges() });
+    const filter = page.getByRole("combobox", { name: "Filter by risk", exact: true });
+    await expect(filter).toBeEnabled();
+    await expect(filter.getByRole("option")).toHaveText(["All risks", "High and medium", "Low and trivial"]);
+    const evidence = page.getByRole("button", { name: /^(View|Hide) evidence$/ });
+    await expect(evidence).toHaveCount(15);
+    await evidence.first().click();
+    const panel = page.getByRole("region", { name: "Change evidence" });
+    await expect(panel).toBeVisible();
+
+    await filter.focus();
+    await filter.selectOption({ label: "Low and trivial" });
+    await expect(evidence).toHaveCount(6);
+    await expect(page.getByRole("status").filter({ hasText: "6 of 15 changes" })).toBeVisible();
+    await expect(panel).toHaveCount(0);
+    await expect(filter).toBeFocused();
+
+    await filter.selectOption({ label: "High and medium" });
+    await expect(evidence).toHaveCount(6);
+    await filter.selectOption({ label: "All risks" });
+    await expect(evidence).toHaveCount(15);
+  });
+
+  test("an empty filter result says so", async ({ page }) => {
+    await openPage(page, "/changes", { changes: fifteenChanges().slice(0, 1) });
+    await page.getByRole("combobox", { name: "Filter by risk", exact: true }).selectOption({ label: "Low and trivial" });
+    await expect(page.getByRole("cell", { name: "No changes match this risk filter.", exact: true })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "0 of 1 changes" })).toBeVisible();
+  });
+
+  for (const { motion, behavior } of [
+    { motion: "no-preference", behavior: "smooth" },
+    { motion: "reduce", behavior: "auto" },
+  ] as const) {
+    test(`opening evidence shows and focuses its heading (${motion} motion)`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: motion });
+      await page.addInitScript(() => {
+        const original = Element.prototype.scrollIntoView;
+        Element.prototype.scrollIntoView = function (options) {
+          if (typeof options === "object") document.body.dataset.scrollBehavior = options.behavior;
+          original.call(this, options);
+        };
+      });
+      await openPage(page, "/changes", { changes: fifteenChanges() });
+      const trigger = page.getByRole("button", { name: /^(View|Hide) evidence$/ }).first();
+      await trigger.focus();
+      await trigger.press("Enter");
+      const heading = page.getByRole("heading", { name: "Change evidence", exact: true });
+      await expect(heading).toBeFocused();
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      await expect(heading).toHaveCSS("outline-style", "solid");
+      await expect(page.locator("body")).toHaveAttribute("data-scroll-behavior", behavior);
+      await page.getByRole("button", { name: "Close evidence", exact: true }).click();
+      await expect(trigger).toBeFocused();
+      await expect(trigger).toBeInViewport();
+    });
+  }
+
+  test("the status page names the service and shows choices as neutral", async ({ page }) => {
+    await openPage(page, "/status", {
+      status: {
+        embedding_model_reachable: false,
+        completion_model_reachable: false,
+        embeddingState: "not_set",
+        answers: { state: "cloud", name: "OpenRouter", keyMissing: true },
+      },
+    });
+    const embedding = page.getByRole("listitem").filter({ hasText: "Embedding model" });
+    await expect(embedding.getByText("Not set up", { exact: true })).toBeVisible();
+    await expect(embedding.getByText("info", { exact: true })).toBeVisible();
+    const completion = page.getByRole("listitem").filter({ hasText: "Completion model" });
+    await expect(completion.getByText("OpenRouter · API key missing", { exact: true })).toBeVisible();
+    await expect(completion.getByText("warning", { exact: true })).toBeVisible();
+    await expect(page.getByText("unreachable", { exact: true })).toHaveCount(0);
+  });
+
+  test("the status page says Off", async ({ page }) => {
+    await openPage(page, "/status", {
+      status: { completion_model_reachable: false, answers: { state: "off", name: "", keyMissing: false } },
+    });
+    const completion = page.getByRole("listitem").filter({ hasText: "Completion model" });
+    await expect(completion.getByText("Off", { exact: true })).toBeVisible();
+    await expect(completion.getByText("info", { exact: true })).toBeVisible();
+  });
+
+  test("the graph page shows the notice and a key for the border colours", async ({ page }) => {
+    const notice = "The stored graph is out of date. Run ledgerful index to refresh it.";
+    await openGraph(page, { ...sevenNodeGraph(), notice });
+    await expect(page.getByRole("note")).toHaveText(notice);
+    const legend = page.getByRole("group", { name: "Graph legend" });
+    for (const text of [
+      "Red border: high risk",
+      "Amber border: medium risk",
+      "Green border: low risk",
+      "Gray border: trivial or not rated",
+    ]) {
+      await expect(legend.getByText(text, { exact: true })).toBeVisible();
+    }
+  });
+
+  test("a complete graph of exactly 200 nodes is not called partial", async ({ page }) => {
+    await openGraph(page, twoHundredGraph());
+    await expect(page.getByText(/200 nodes · 202 edges/)).toBeVisible();
+    await expect(page.getByText(/at most 200 nodes/)).toHaveCount(0);
   });
 });

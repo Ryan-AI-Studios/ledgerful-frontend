@@ -148,8 +148,10 @@ export interface GraphEdge {
 export interface GraphData {
   nodes: GraphNode[];
   edges: GraphEdge[];
-  /** The Engine holds more than it sent. */
+  /** The Engine holds more than it sent. Absent when it did not say. */
   truncated?: boolean;
+  /** Set when the stored graph must be refreshed; names the command. */
+  notice?: string;
 }
 
 export interface Project {
@@ -192,6 +194,17 @@ export interface StatusResponse {
   unauditedDrift: number;
   embeddingModelReachable: boolean;
   completionModelReachable: boolean;
+  /** Absent from older daemons; the two booleans above then say everything. */
+  answers?: AnswersStatus;
+  embeddingState?: "not_set" | "reachable" | "unreachable";
+}
+
+/** Which model answers questions, as `GET /api/status` reports it. */
+export interface AnswersStatus {
+  state: "off" | "not_set" | "local" | "cloud" | "listed";
+  /** The service, or the listed services in order. */
+  name?: string;
+  keyMissing: boolean;
 }
 
 /**

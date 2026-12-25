@@ -34,3 +34,38 @@ describe("status wire mapping", () => {
     expect(status.isDemo).toBeUndefined();
   });
 });
+
+describe("status model fields", () => {
+  beforeEach(() => {
+    apiGet.mockReset();
+  });
+
+  it("reads answers and embeddingState", async () => {
+    apiGet.mockResolvedValue({
+      ...baseWire,
+      answers: { state: "cloud", name: "OpenRouter", keyMissing: true },
+      embeddingState: "not_set",
+    });
+    await expect(fetchStatus()).resolves.toMatchObject({
+      answers: { state: "cloud", name: "OpenRouter", keyMissing: true },
+      embeddingState: "not_set",
+    });
+  });
+
+  it.each([
+    [undefined, undefined],
+    [null, null],
+    ["off", 1],
+    [{ state: "new-state", name: "x" }, "new-state"],
+  ])("treats %j and %j as absent", async (answers, embeddingState) => {
+    apiGet.mockResolvedValue({ ...baseWire, answers, embeddingState });
+    const status = await fetchStatus();
+    expect(status).not.toHaveProperty("answers");
+    expect(status).not.toHaveProperty("embeddingState");
+  });
+
+  it("drops a name that is not text and a key flag that is not true", async () => {
+    apiGet.mockResolvedValue({ ...baseWire, answers: { state: "cloud", name: ["x"], keyMissing: "yes" } });
+    expect((await fetchStatus()).answers).toEqual({ state: "cloud", keyMissing: false });
+  });
+});
