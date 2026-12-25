@@ -43,8 +43,8 @@ describe("status model fields", () => {
   it("reads answers and embeddingState", async () => {
     apiGet.mockResolvedValue({
       ...baseWire,
-      answers: { state: "cloud", name: "OpenRouter", keyMissing: true },
-      embeddingState: "not_set",
+      answers: { state: "cloud", name: "OpenRouter", key_missing: true },
+      embedding_state: "not_set",
     });
     await expect(fetchStatus()).resolves.toMatchObject({
       answers: { state: "cloud", name: "OpenRouter", keyMissing: true },
@@ -58,14 +58,14 @@ describe("status model fields", () => {
     ["off", 1],
     [{ state: "new-state", name: "x" }, "new-state"],
   ])("treats %j and %j as absent", async (answers, embeddingState) => {
-    apiGet.mockResolvedValue({ ...baseWire, answers, embeddingState });
+    apiGet.mockResolvedValue({ ...baseWire, answers, embedding_state: embeddingState });
     const status = await fetchStatus();
     expect(status).not.toHaveProperty("answers");
     expect(status).not.toHaveProperty("embeddingState");
   });
 
   it("drops a name that is not text and a key flag that is not true", async () => {
-    apiGet.mockResolvedValue({ ...baseWire, answers: { state: "cloud", name: ["x"], keyMissing: "yes" } });
+    apiGet.mockResolvedValue({ ...baseWire, answers: { state: "cloud", name: ["x"], key_missing: "yes" } });
     expect((await fetchStatus()).answers).toEqual({ state: "cloud", keyMissing: false });
   });
 });

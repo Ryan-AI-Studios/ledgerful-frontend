@@ -1838,8 +1838,8 @@ test.describe("true states and working controls", () => {
       status: {
         embedding_model_reachable: false,
         completion_model_reachable: false,
-        embeddingState: "not_set",
-        answers: { state: "cloud", name: "OpenRouter", keyMissing: true },
+        embedding_state: "not_set",
+        answers: { state: "cloud", name: "OpenRouter", key_missing: true },
       },
     });
     const embedding = page.getByRole("listitem").filter({ hasText: "Embedding model" });
@@ -1853,7 +1853,7 @@ test.describe("true states and working controls", () => {
 
   test("the status page says Off", async ({ page }) => {
     await openPage(page, "/status", {
-      status: { completion_model_reachable: false, answers: { state: "off", name: "", keyMissing: false } },
+      status: { completion_model_reachable: false, answers: { state: "off", name: "", key_missing: false } },
     });
     const completion = page.getByRole("listitem").filter({ hasText: "Completion model" });
     await expect(completion.getByText("Off", { exact: true })).toBeVisible();

@@ -185,7 +185,9 @@ export default function ChangesPage() {
       <div className="bg-[var(--color-surface-alt)] border border-[var(--color-border)] rounded-lg p-6">
         <div className="flex items-center justify-between mb-4">
           <div role="status" className="text-sm text-[var(--color-text-muted)]">
-            Last {days} days · {state.status !== "ready" ? 0 : riskFilter === "all" ? state.data.length : `${rows.length} of ${state.data.length}`} changes · sorted by risk then time
+            Last {days} days ·{" "}
+            {state.status === "ready" && `${riskFilter === "all" ? state.data.length : `${rows.length} of ${state.data.length}`} changes · `}
+            sorted by risk then time
           </div>
           <div className="flex items-center gap-2">
             <select

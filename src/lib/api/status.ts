@@ -7,12 +7,12 @@ type StatusWire = ExtractResponse<"/api/status", "get">;
 // The new fields are read as unknown: a wrong type or value counts as absent.
 function decodeAnswers(value: unknown): AnswersStatus | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { state, name, keyMissing } = value as Record<string, unknown>;
+  const { state, name, key_missing } = value as Record<string, unknown>;
   if (state !== "off" && state !== "not_set" && state !== "local" && state !== "cloud" && state !== "listed") {
     return undefined;
   }
   const text = typeof name === "string" ? name.trim() : "";
-  return { state, ...(text ? { name: text } : {}), keyMissing: keyMissing === true };
+  return { state, ...(text ? { name: text } : {}), keyMissing: key_missing === true };
 }
 
 function decodeEmbeddingState(value: unknown): StatusResponse["embeddingState"] {
@@ -24,9 +24,9 @@ export async function fetchStatus(): Promise<StatusResponse> {
   if (!data || typeof data !== "object") {
     throw new Error("Invalid status response: expected object");
   }
-  const extra = data as { answers?: unknown; embeddingState?: unknown };
+  const extra = data as { answers?: unknown; embedding_state?: unknown };
   const answers = decodeAnswers(extra.answers);
-  const embeddingState = decodeEmbeddingState(extra.embeddingState);
+  const embeddingState = decodeEmbeddingState(extra.embedding_state);
   return {
     ...(answers ? { answers } : {}),
     ...(embeddingState ? { embeddingState } : {}),

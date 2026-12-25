@@ -225,9 +225,9 @@ export default function StatusPage() {
                 return (
                   <li
                     key={check.name}
-                    className="py-3 flex items-start justify-between"
+                    className="py-3 flex items-start justify-between gap-3"
                   >
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
                       <Icon
                         className={cn(
                           "w-5 h-5 flex-shrink-0 mt-0.5",
@@ -235,7 +235,7 @@ export default function StatusPage() {
                         )}
                         aria-hidden="true"
                       />
-                      <div>
+                      <div className="min-w-0">
                         <div className="text-sm font-medium text-[var(--color-text-primary)]">
                           {check.name}
                         </div>
@@ -246,7 +246,7 @@ export default function StatusPage() {
                     </div>
                     <span
                       className={cn(
-                        "text-[0.6875rem] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border",
+                        "flex-shrink-0 text-[0.6875rem] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border",
                         statusTextClass[check.status],
                         statusBorderClass[check.status],
                       )}
