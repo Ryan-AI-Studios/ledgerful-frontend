@@ -568,6 +568,19 @@ export type components = {
         /** @enum {string} */
         readonly AgeStatus: "current" | "stale" | "unknown";
         /** @enum {string} */
+        readonly AnswersState: "off" | "not_set" | "local" | "cloud" | "listed";
+        /** @description What answers `ledgerful ask` for this project on this computer. */
+        readonly AnswersStatus: {
+            /** @description `true` when `state` is `cloud` and its key or settings are missing. */
+            readonly key_missing: boolean;
+            /**
+             * @description The service, or the services in the order they are asked. Absent for the
+             *     local server and when nothing answers.
+             */
+            readonly name?: string | null;
+            readonly state: components["schemas"]["AnswersState"];
+        };
+        /** @enum {string} */
         readonly AttemptKind: "executed" | "dry-run" | "refused";
         /** @enum {string} */
         readonly AttemptStatus: "recorded" | "partial" | "planned" | "refused" | "run-record-lost";
@@ -870,6 +883,8 @@ export type components = {
             readonly dstPath: string;
             readonly srcPath: string;
         };
+        /** @enum {string} */
+        readonly EmbeddingState: "not_set" | "reachable" | "unreachable";
         readonly EvidenceKey: {
             readonly base: string;
             readonly head: string;
@@ -1018,6 +1033,8 @@ export type components = {
         readonly KnowledgeGraphResponse: {
             readonly edges: readonly components["schemas"]["KgEdge"][];
             readonly nodes: readonly components["schemas"]["KgNode"][];
+            /** @description Set when the stored graph must be refreshed; names the command. */
+            readonly notice?: string | null;
             readonly truncated: boolean;
         };
         /** @enum {string} */
@@ -1209,8 +1226,10 @@ export type components = {
             readonly unaudited_drift: number;
         };
         readonly StatusResponse: {
+            readonly answers: components["schemas"]["AnswersStatus"];
             readonly completion_model_reachable: boolean;
             readonly embedding_model_reachable: boolean;
+            readonly embedding_state: components["schemas"]["EmbeddingState"];
             readonly graph_ready: boolean;
             readonly index_ready: boolean;
             /**
