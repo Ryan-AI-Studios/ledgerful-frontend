@@ -1846,7 +1846,7 @@ test.describe("true states and working controls", () => {
     await expect(embedding.getByText("Not set up", { exact: true })).toBeVisible();
     await expect(embedding.getByText("info", { exact: true })).toBeVisible();
     const completion = page.getByRole("listitem").filter({ hasText: "Completion model" });
-    await expect(completion.getByText("OpenRouter · API key missing", { exact: true })).toBeVisible();
+    await expect(completion.getByText("OpenRouter · API key or settings missing", { exact: true })).toBeVisible();
     await expect(completion.getByText("warning", { exact: true })).toBeVisible();
     await expect(page.getByText("unreachable", { exact: true })).toHaveCount(0);
   });

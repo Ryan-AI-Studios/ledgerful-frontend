@@ -72,7 +72,7 @@ function completionCheck(data: StatusResponse): ModelCheck {
     case "cloud": {
       const name = answers.name ?? "Cloud service";
       return answers.keyMissing
-        ? { status: "warning", detail: `${name} · API key missing` }
+        ? { status: "warning", detail: `${name} · API key or settings missing` }
         : { status: "info", detail: `${name} · cloud service` };
     }
     case "listed":

@@ -38,8 +38,8 @@ describe("Status model rows", () => {
     [{ answers: { state: "off", keyMissing: false } }, "Offinfo"],
     [{ answers: { state: "not_set", keyMissing: false } }, "Not set upinfo"],
     [{ answers: { state: "cloud", name: "OpenRouter", keyMissing: false } }, "OpenRouter · cloud serviceinfo"],
-    [{ answers: { state: "cloud", name: "OpenRouter", keyMissing: true } }, "OpenRouter · API key missingwarning"],
-    [{ answers: { state: "listed", name: "OpenRouter, Ollama", keyMissing: false } }, "Listed services: OpenRouter, Ollamainfo"],
+    [{ answers: { state: "cloud", name: "OpenRouter", keyMissing: true } }, "OpenRouter · API key or settings missingwarning"],
+    [{ answers: { state: "listed", name: "OpenRouter; Local", keyMissing: false } }, "Listed services: OpenRouter; Localinfo"],
     [{ answers: { state: "local", name: "Ollama", keyMissing: false } }, "Ollama · unreachablewarning"],
     [{ answers: { state: "local", name: "Ollama", keyMissing: false }, completionModelReachable: true }, "Ollama · reachableok"],
   ])("shows %j", async (extra, text) => {
