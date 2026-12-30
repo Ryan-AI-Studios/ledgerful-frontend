@@ -16,11 +16,12 @@ const LINK_ENTRIES: Array<{ type: GraphEdge["type"]; text: string }> = [
 ];
 
 // The border colours are the ones GraphCanvas draws.
-const RISK_ENTRIES: Array<{ levels: Array<GraphNode["riskLevel"]>; color: string; text: string }> = [
-  { levels: ["HIGH"], color: "var(--color-risk-high)", text: "Red border: high risk" },
-  { levels: ["MEDIUM"], color: "var(--color-risk-medium)", text: "Amber border: medium risk" },
-  { levels: ["LOW"], color: "var(--color-risk-low)", text: "Green border: low risk" },
-  { levels: ["TRIVIAL", undefined], color: "var(--color-text-muted)", text: "Gray border: trivial or not rated" },
+// One entry per colour. Gray covers two cases, and only those on screen are named.
+const RISK_ENTRIES: Array<{ color: string; name: string; levels: Array<[GraphNode["riskLevel"], string]> }> = [
+  { color: "var(--color-risk-high)", name: "Red", levels: [["HIGH", "high risk"]] },
+  { color: "var(--color-risk-medium)", name: "Amber", levels: [["MEDIUM", "medium risk"]] },
+  { color: "var(--color-risk-low)", name: "Green", levels: [["LOW", "low risk"]] },
+  { color: "var(--color-text-muted)", name: "Gray", levels: [["TRIVIAL", "trivial"], [undefined, "not rated"]] },
 ];
 
 /** Explains only what the current graph really shows. */
@@ -60,14 +61,18 @@ export function GraphLegend({ data }: { data: GraphData }) {
           <span>{entry.text}</span>
         </div>
       ))}
-      {RISK_ENTRIES.filter((entry) => entry.levels.some((level) => riskLevels.has(level))).map((entry) => (
-        <div key={entry.text} className="flex items-center gap-1.5">
-          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-            <circle cx="7" cy="7" r="5.5" fill="none" stroke={entry.color} strokeWidth="2" />
-          </svg>
-          <span>{entry.text}</span>
-        </div>
-      ))}
+      {RISK_ENTRIES.map((entry) => {
+        const shown = entry.levels.filter(([level]) => riskLevels.has(level)).map(([, text]) => text);
+        if (shown.length === 0) return null;
+        return (
+          <div key={entry.name} className="flex items-center gap-1.5">
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+              <circle cx="7" cy="7" r="5.5" fill="none" stroke={entry.color} strokeWidth="2" />
+            </svg>
+            <span>{`${entry.name} border: ${shown.join(" or ")}`}</span>
+          </div>
+        );
+      })}
     </div>
   );
 }

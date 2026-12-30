@@ -1739,6 +1739,27 @@ test.describe("graph layout and controls", () => {
     }).toBeLessThan(0.1);
   });
 
+  test("Escape empties the search box first and only then closes the details", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGraph(page, sevenNodeGraph());
+    const node = page.locator('[data-node-id="file:src/app.ts"]');
+    await node.focus();
+    await page.keyboard.press("Enter");
+    const panel = page.getByRole("complementary", { name: "Node Details" });
+    await expect(panel).toBeVisible();
+
+    const search = page.getByRole("searchbox", { name: "Search files and changes" });
+    await search.fill("lib");
+    await search.press("Escape");
+    await expect(search).toHaveValue("");
+    await expect(search).toBeFocused();
+    await expect(panel).toBeVisible();
+
+    await search.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(node).toBeFocused();
+  });
+
   test("exposes accessible names, a labelled group instead of role application, and a legend that matches the drawing", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const graph = sevenNodeGraph();
@@ -1844,7 +1865,7 @@ test.describe("true states and working controls", () => {
     });
     const embedding = page.getByRole("listitem").filter({ hasText: "Embedding model" });
     await expect(embedding.getByText("Not set up", { exact: true })).toBeVisible();
-    await expect(embedding.getByText("info", { exact: true })).toBeVisible();
+    await expect(embedding.getByText("info", { exact: true })).toHaveCount(0);
     const completion = page.getByRole("listitem").filter({ hasText: "Completion model" });
     await expect(completion.getByText("OpenRouter · API key or settings missing", { exact: true })).toBeVisible();
     await expect(completion.getByText("warning", { exact: true })).toBeVisible();
@@ -1857,7 +1878,7 @@ test.describe("true states and working controls", () => {
     });
     const completion = page.getByRole("listitem").filter({ hasText: "Completion model" });
     await expect(completion.getByText("Off", { exact: true })).toBeVisible();
-    await expect(completion.getByText("info", { exact: true })).toBeVisible();
+    await expect(completion.getByText("info", { exact: true })).toHaveCount(0);
   });
 
   test("the graph page shows the notice and a key for the border colours", async ({ page }) => {
@@ -1869,7 +1890,7 @@ test.describe("true states and working controls", () => {
       "Red border: high risk",
       "Amber border: medium risk",
       "Green border: low risk",
-      "Gray border: trivial or not rated",
+      "Gray border: not rated",
     ]) {
       await expect(legend.getByText(text, { exact: true })).toBeVisible();
     }

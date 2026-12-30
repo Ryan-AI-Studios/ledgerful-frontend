@@ -42,11 +42,10 @@ const statusTextClass: Record<Status, string> = {
   info: "text-[var(--color-text-secondary)]",
 };
 
-const statusBorderClass: Record<Status, string> = {
+const statusBorderClass: Record<Exclude<Status, "info">, string> = {
   ok: "border-[var(--color-success)]",
   warning: "border-[var(--color-warning)]",
   error: "border-[var(--color-danger)]",
-  info: "border-[var(--color-border)]",
 };
 
 type ModelCheck = Pick<StatusCheck, "status" | "detail">;
@@ -244,15 +243,18 @@ export default function StatusPage() {
                         </div>
                       </div>
                     </div>
-                    <span
-                      className={cn(
-                        "flex-shrink-0 text-[0.6875rem] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border",
-                        statusTextClass[check.status],
-                        statusBorderClass[check.status],
-                      )}
-                    >
-                      {check.status}
-                    </span>
+                    {/* A neutral row is a choice, not a state to flag: no badge. */}
+                    {check.status !== "info" && (
+                      <span
+                        className={cn(
+                          "flex-shrink-0 text-[0.6875rem] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border",
+                          statusTextClass[check.status],
+                          statusBorderClass[check.status],
+                        )}
+                      >
+                        {check.status}
+                      </span>
+                    )}
                   </li>
                 );
               })}

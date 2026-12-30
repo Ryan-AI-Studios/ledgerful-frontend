@@ -83,10 +83,12 @@ function DashboardContent({
   }, [isLoaded]);
 
   const load = useCallback(() => {
+    // An empty list means nothing until the projects have loaded: stay loading.
+    if (!isLoaded) return;
     if (!hasProjects) {
       // Use setTimeout to defer state update and avoid cascading render lint error
-      setTimeout(() => setState({ status: "empty" }), 0);
-      return;
+      const timer = setTimeout(() => setState({ status: "empty" }), 0);
+      return () => clearTimeout(timer);
     }
 
     fetchDashboardData(projectId)
@@ -107,11 +109,9 @@ function DashboardContent({
             "Could not load dashboard data. The Ledgerful daemon may not be running.",
         });
       });
-  }, [projectId, hasProjects, liveScanRecord]);
+  }, [projectId, isLoaded, hasProjects, liveScanRecord]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useEffect(() => load(), [load]);
 
   // Empty + SSE shows non-zero ledger activity: re-fetch once (may promote to ready).
   useEffect(() => {
@@ -129,7 +129,7 @@ function DashboardContent({
     }
     if (reloadedForEventRef.current) return;
     reloadedForEventRef.current = true;
-    load();
+    return load();
   }, [state.status, latestEvent, load]);
 
   const displayHealth = useMemo(() => {
