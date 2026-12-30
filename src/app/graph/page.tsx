@@ -74,7 +74,8 @@ export default function GraphPage() {
   const safeMatchIndex = matches.length > 0 ? ((activeMatchIndex % matches.length) + matches.length) % matches.length : 0;
   const activeMatch = matches.length > 0 ? matches[safeMatchIndex] : null;
   const searchActive = searchQuery.trim().length > 0;
-  const searchStatus = searchMessage(searchQuery, safeMatchIndex, matches.length);
+  // Without a graph there is nothing to search, so "no match" would be untrue.
+  const searchStatus = layout ? searchMessage(searchQuery, safeMatchIndex, matches.length) : "";
   const matchIds = useMemo(() => matches.map((node) => node.id), [matches]);
 
   const closeDetails = useCallback(() => {
@@ -95,7 +96,8 @@ export default function GraphPage() {
   useEffect(() => {
     if (!selectedNode) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      // The search box marks an Escape that it used to empty itself.
+      if (event.key === "Escape" && !event.defaultPrevented) {
         event.preventDefault();
         closeDetails();
       }
@@ -123,6 +125,13 @@ export default function GraphPage() {
   };
 
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    // Not every browser empties a search box on Escape, so do it here.
+    if (event.key === "Escape" && event.currentTarget.value !== "") {
+      event.preventDefault();
+      setSearchQuery("");
+      setActiveMatchIndex(0);
+      return;
+    }
     if (event.key === "ArrowDown" && activeMatch) {
       event.preventDefault();
       focusGraphNode(activeMatch.id);

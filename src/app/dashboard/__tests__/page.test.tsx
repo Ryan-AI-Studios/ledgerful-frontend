@@ -200,10 +200,91 @@ describe("DashboardPage home state", () => {
     expect(await screen.findByText("No changes in the last 7 days.")).toBeInTheDocument();
   });
 
+  it("cancels the empty-list timer of a page that is gone", async () => {
+    const set = vi.spyOn(globalThis, "setTimeout");
+    const clear = vi.spyOn(globalThis, "clearTimeout");
+    const { unmount } = await renderDashboard({ project: unscannedRoot, allProjects: [], projectsSource: "live" });
+    const call = set.mock.calls.findIndex(([handler]) => String(handler).includes('"empty"'));
+    expect(call).toBeGreaterThanOrEqual(0);
+    unmount();
+    expect(clear).toHaveBeenCalledWith(set.mock.results[call].value);
+    set.mockRestore();
+    clear.mockRestore();
+  });
+
   it("fetches the snapshot exactly once on mount", async () => {
     const fetchMock = installFetch(() => Promise.resolve(jsonResponse(200, snapshotBody())));
     await renderDashboard({ project: scannedRoot, allProjects: [scannedRoot], projectsSource: "live" });
     await screen.findByLabelText("Data source: live");
     expect(snapshotCalls(fetchMock)).toBe(1);
+  });
+});
+
+describe("DashboardPage while the project list loads", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.doUnmock("@/lib/ProjectContext");
+    delete process.env.NEXT_PUBLIC_LEDGERFUL_USE_MOCK;
+    localStorage.setItem("ledgerful:onboarding-completed", "true");
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  const wireProject = {
+    id: "repo",
+    name: "repo",
+    path: base.path,
+    status: "healthy",
+    last_scan_at: "2026-12-14T10:00:00Z",
+    health_score: 100,
+    validation_warnings: [],
+  };
+
+  /** The real provider, so the list really goes from empty to loaded. */
+  async function renderWithProvider(projects: unknown[]) {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes("/api/projects")) {
+          await gate;
+          return jsonResponse(200, projects);
+        }
+        return jsonResponse(200, snapshotBody());
+      }),
+    );
+    const { setAuthToken } = await import("@/lib/utils");
+    setAuthToken("test-token");
+    const { ProjectProvider } = await import("@/lib/ProjectContext");
+    const { default: Page } = (await import("../page")) as { default: typeof DashboardPage };
+    render(
+      <ProjectProvider>
+        <Page />
+      </ProjectProvider>,
+    );
+    // Long enough for a zero-delay timer to run while the list is still loading.
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+    return release;
+  }
+
+  it("does not show the first-run panel before the list has loaded", async () => {
+    const release = await renderWithProvider([wireProject]);
+    expect(screen.queryByText("No data yet")).toBeNull();
+    await act(async () => release());
+    expect(await screen.findByText("No changes in the last 7 days.")).toBeInTheDocument();
+    expect(screen.queryByText("No data yet")).toBeNull();
+  });
+
+  it("still shows the first-run panel when the loaded list is empty", async () => {
+    const release = await renderWithProvider([]);
+    expect(screen.queryByText("No data yet")).toBeNull();
+    await act(async () => release());
+    expect(await screen.findByText("No data yet")).toBeInTheDocument();
   });
 });
