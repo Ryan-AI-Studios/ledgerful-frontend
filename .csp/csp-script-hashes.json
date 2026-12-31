@@ -34,18 +34,18 @@
       "sha256-FqO1D8FInjrE7Yh2Aw7z8Zuyl9mMZF20s0bMI9pZg3M=",
       "sha256-FyuE55tzd1pwZ7XBhv7Ky7xbwMey0PM3SNIhYia3F6k=",
       "sha256-OBTN3RiyCV4Bq7dFqZ5a2pAXjnCcCYeTJMO2I/LYKeo=",
+      "sha256-PQWDrIBm6Z/5/laJZTThPBnLk8K1jKWKSX7Us0TgK6g=",
       "sha256-RsxO60pX1Vo7fQjjrlY/tmAE212Fku18WkO3afoxTv0=",
-      "sha256-eNLke58MF3le0iRyyTxTjFwsUKW2BlrXs418x2LniLk=",
-      "sha256-uVEDJtvJOARFMtVatq27/4gYaXMn/omBl/Amoc290CM="
+      "sha256-eNLke58MF3le0iRyyTxTjFwsUKW2BlrXs418x2LniLk="
     ],
     "/compliance": [
       "sha256-FqO1D8FInjrE7Yh2Aw7z8Zuyl9mMZF20s0bMI9pZg3M=",
       "sha256-GUkP/GJ43t4nl1potUF7dpl1T4YRlELffka8u1g0e6c=",
       "sha256-O4qaZj2M9YuRQk7i6yU1SKxlpAgjk/9nZXyENzaCaHQ=",
       "sha256-OBTN3RiyCV4Bq7dFqZ5a2pAXjnCcCYeTJMO2I/LYKeo=",
+      "sha256-PvPljrNI4qYLdvKdVrh+4Twr5TJ77sPj8GphYdjm2O0=",
       "sha256-tpDcREQ4p+FPYlHCoMmpUg7ovCgbcmHXUm2azXAiiZc=",
-      "sha256-wNW8RlBM0/dQVDbFgqWrR2HhuF3hTCBa7agnxYjGNRM=",
-      "sha256-z3PUbD3qyQK4WTLm4UlyLktxLB5kZyhwlnmN/DA3YPg="
+      "sha256-wNW8RlBM0/dQVDbFgqWrR2HhuF3hTCBa7agnxYjGNRM="
     ],
     "/dashboard": [
       "sha256-ACyJ4n09tc19NeOTri+dH6j47++wc3jme/9DhpA3hJE=",
@@ -190,7 +190,9 @@
     "sha256-O4qaZj2M9YuRQk7i6yU1SKxlpAgjk/9nZXyENzaCaHQ=",
     "sha256-OBTN3RiyCV4Bq7dFqZ5a2pAXjnCcCYeTJMO2I/LYKeo=",
     "sha256-OY9/HR3qMMTzLGnJ/DIM6kIXISDcWjAfYVXLQX6HYSY=",
+    "sha256-PQWDrIBm6Z/5/laJZTThPBnLk8K1jKWKSX7Us0TgK6g=",
     "sha256-PngxIOd4L6Vy8w7I70WRq7lGuEwtBsjTYJTLsUCXDD8=",
+    "sha256-PvPljrNI4qYLdvKdVrh+4Twr5TJ77sPj8GphYdjm2O0=",
     "sha256-QQuE1OTEdwpddRyN5KNREsUpvf6lXOl/KBQHkDUIHZE=",
     "sha256-Qbe/gOgs3qpDGBhsS/FPBLcz6aZk7bEPpp5Wg6U8/nQ=",
     "sha256-RsxO60pX1Vo7fQjjrlY/tmAE212Fku18WkO3afoxTv0=",
@@ -213,11 +215,9 @@
     "sha256-t3GA3/p6dh7Xe0kNGR40rqvdiaKAVKgzXlmjOdifya0=",
     "sha256-t3QvB8Hs+K5R+92Uk2t9l71Ylnz9dunxRWDTABi8yUA=",
     "sha256-tpDcREQ4p+FPYlHCoMmpUg7ovCgbcmHXUm2azXAiiZc=",
-    "sha256-uVEDJtvJOARFMtVatq27/4gYaXMn/omBl/Amoc290CM=",
     "sha256-vDcRQwJiqc8h3nyo1Rcl3fLHECeiis7yFhB0fPHNRPw=",
     "sha256-wLzqwfIyR49Xv7UGifERVkUsfg4nK/q015+1dtPvFKs=",
     "sha256-wNW8RlBM0/dQVDbFgqWrR2HhuF3hTCBa7agnxYjGNRM=",
-    "sha256-z3PUbD3qyQK4WTLm4UlyLktxLB5kZyhwlnmN/DA3YPg=",
     "sha256-zxe7miVipm7bipM5Ej0RaMZooiGvx/HnvkiciQljTaU="
   ]
 }
