@@ -15,7 +15,7 @@ import { AlertCircle, RefreshCw, ArrowRight } from "lucide-react";
 type ChangesState =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; data: ChangeEntry[]; source: DataSource };
+  | { status: "ready"; data: ChangeEntry[]; source: DataSource; days: number };
 
 /** API only supports `days` (no offset). Load more widens the window. */
 const DAY_STEPS = [7, 30, 90, 365] as const;
@@ -73,7 +73,7 @@ export default function ChangesPage() {
     }
     fetchChanges(daysWindow)
       .then((result) => {
-        setState({ status: "ready", data: result.data, source: result.source });
+        setState({ status: "ready", data: result.data, source: result.source, days: daysWindow });
       })
       .catch(() => {
         setState({
@@ -250,7 +250,26 @@ export default function ChangesPage() {
               columns={columns}
               rows={rows}
               getRowKey={changeRowKey}
-              emptyMessage={state.data.length > 0 ? "No changes match this risk filter." : undefined}
+              emptyMessage={state.data.length > 0 ? "No changes match this risk filter." : (
+                // state.days is the window of the loaded rows, not the one being fetched.
+                <div className="flex flex-col items-center gap-3">
+                  <span>No changes in the last {state.days} days.</span>
+                  {canLoadMore && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // This button goes away when rows arrive, so hand focus to the range.
+                        listControl.current?.focus();
+                        handleLoadMore();
+                      }}
+                      disabled={loadingMore}
+                      className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-raised)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] disabled:opacity-50"
+                    >
+                      {loadingMore ? "Loading…" : `Show last ${DAY_STEPS[daysIndex + 1]} days`}
+                    </button>
+                  )}
+                </div>
+              )}
             />
             {selected ? (
               <ChangeEvidencePanel

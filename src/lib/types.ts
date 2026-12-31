@@ -244,7 +244,7 @@ export interface ComplianceSummary {
   validityPercent: number;
   lastAuditAt?: string | null;
   oldestUnaddressedAdr?: AdrEntry;
-  hotspotDeltaPercent: number;
+  hotspotDeltaPercent?: number | null;
 }
 
 export interface SignatureEntry {

@@ -13,7 +13,7 @@ export interface Column<T> {
 interface DataTableProps<T> {
   columns: Column<T>[];
   rows: T[];
-  emptyMessage?: string;
+  emptyMessage?: ReactNode;
   onRowClick?: (row: T) => void;
   getRowKey: (row: T) => string;
 }

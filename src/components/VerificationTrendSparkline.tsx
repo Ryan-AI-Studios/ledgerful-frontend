@@ -25,13 +25,18 @@ export function VerificationTrendSparkline({ data }: VerificationTrendSparklineP
   
   const stepX = (width - paddingX * 2) / (data.length - 1 || 1);
 
+  // A line through one point draws nothing. A very short line with round caps
+  // draws a dot that stays round although the chart is stretched.
+  const single = data.length === 1;
+
   const getPoints = (type: "passed" | "failed") => {
-    return data.map((p, i) => {
+    const points = data.map((p, i) => {
       const x = paddingX + i * stepX;
       const val = p[type];
       const y = height - paddingY - (val / maxTotal) * (height - paddingY * 2);
-      return `${x},${y}`;
-    }).join(" ");
+      return single ? `${width / 2 - 0.5},${y} ${width / 2 + 0.5},${y}` : `${x},${y}`;
+    });
+    return points.join(" ");
   };
 
   const passedPoints = getPoints("passed");
@@ -41,7 +46,9 @@ export function VerificationTrendSparkline({ data }: VerificationTrendSparklineP
     <div 
       className="bg-[var(--color-surface-alt)] border border-[var(--color-border)] rounded-lg p-6"
       role="region"
-      aria-label="Verification trend sparkline showing passed and failed counts over time"
+      aria-label={single
+        ? `Verification trend sparkline showing ${data[0].passed} passed and ${data[0].failed} failed on ${data[0].date}`
+        : "Verification trend sparkline showing passed and failed counts over time"}
     >
       <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)] mb-6">
         Activity Trend (Last 15 Runs)
@@ -66,7 +73,7 @@ export function VerificationTrendSparkline({ data }: VerificationTrendSparklineP
           <polyline
             fill="none"
             stroke="var(--color-success)"
-            strokeWidth="2.5"
+            strokeWidth={single ? 8 : 2.5}
             strokeLinecap="round"
             strokeLinejoin="round"
             vectorEffect="non-scaling-stroke"
@@ -78,7 +85,7 @@ export function VerificationTrendSparkline({ data }: VerificationTrendSparklineP
           <polyline
             fill="none"
             stroke="var(--color-danger)"
-            strokeWidth="2.5"
+            strokeWidth={single ? 8 : 2.5}
             strokeLinecap="round"
             strokeLinejoin="round"
             vectorEffect="non-scaling-stroke"
@@ -101,7 +108,7 @@ export function VerificationTrendSparkline({ data }: VerificationTrendSparklineP
         </div>
         
         <div className="text-[10px] text-[var(--color-text-muted)] font-mono uppercase tracking-tight">
-          {data[0].date} — {data[data.length - 1].date}
+          {single ? data[0].date : <>{data[0].date} — {data[data.length - 1].date}</>}
         </div>
       </div>
     </div>

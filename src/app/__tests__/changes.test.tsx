@@ -121,3 +121,38 @@ describe("opening change evidence", () => {
     expect(screen.getByRole("heading", { name: "Change evidence" })).not.toHaveFocus();
   });
 });
+
+describe("Changes with an empty window", () => {
+  const wider = () => screen.queryByRole("button", { name: /^Show last/ });
+
+  it("names the window at each step and offers the next one until the last", async () => {
+    serve([]);
+    render(<ChangesPage />);
+    for (const [days, next] of [[7, 30], [30, 90], [90, 365]]) {
+      await screen.findByText(`No changes in the last ${days} days.`);
+      const button = screen.getByRole("button", { name: `Show last ${next} days` });
+      button.focus();
+      fireEvent.click(button);
+      const range = screen.getByRole("combobox", { name: "Time range" });
+      expect(document.activeElement).toBe(range);
+      expect(range).toHaveValue(String(next));
+      // Until the wider answer arrives, the text names the window that was loaded.
+      expect(screen.getByText(`No changes in the last ${days} days.`)).toBeInTheDocument();
+      expect(mocks.fetchChanges).toHaveBeenLastCalledWith(next);
+    }
+    await screen.findByText("No changes in the last 365 days.");
+    expect(wider()).not.toBeInTheDocument();
+    expect(screen.queryByText("No entries found.")).not.toBeInTheDocument();
+  });
+
+  it("keeps focus on the range when the wider window has rows", async () => {
+    serve([]);
+    render(<ChangesPage />);
+    await screen.findByText("No changes in the last 7 days.");
+    serve(rows);
+    fireEvent.click(screen.getByRole("button", { name: "Show last 30 days" }));
+    await screen.findByText("src/high.ts");
+    expect(wider()).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Time range" }));
+  });
+});

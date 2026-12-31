@@ -8,6 +8,7 @@ import { RiskBadge } from "@/components/RiskBadge";
 import { LedgerStatusBadge } from "@/components/LedgerStatusBadge";
 import { LedgerEntry, fetchLedger } from "@/lib/ledger-data";
 import { DataSource } from "@/lib/fallback";
+import { authorLabel, isAuthorRecorded } from "@/lib/utils";
 import { DataSourceBadge } from "@/components/DataSourceBadge";
 import { Search, AlertCircle, RefreshCw } from "lucide-react";
 
@@ -84,7 +85,9 @@ export default function LedgerPage() {
       key: "risk",
       header: "Risk",
       width: "90px",
-      cell: (row) => <RiskBadge risk={row.risk} />,
+      cell: (row) => row.risk === "UNKNOWN"
+        ? <span className="text-xs text-[var(--color-text-muted)]">Not recorded</span>
+        : <RiskBadge risk={row.risk} />,
     },
     {
       key: "pr",
@@ -105,11 +108,13 @@ export default function LedgerPage() {
       width: "110px",
       cell: (row) => (
         <div className="flex items-center gap-2">
-          <div className="w-5 h-5 rounded-full bg-[var(--color-surface-raised)] flex items-center justify-center text-[10px] font-bold text-[var(--color-text-primary)] uppercase">
-            {row.author.charAt(0)}
-          </div>
-          <span className="text-sm text-[var(--color-text-secondary)] truncate max-w-[70px]" title={row.author}>
-            {row.author}
+          {isAuthorRecorded(row.author) && (
+            <div className="w-5 h-5 rounded-full bg-[var(--color-surface-raised)] flex items-center justify-center text-[10px] font-bold text-[var(--color-text-primary)] uppercase">
+              {row.author.charAt(0)}
+            </div>
+          )}
+          <span className="text-sm text-[var(--color-text-secondary)] truncate max-w-[70px]" title={authorLabel(row.author)}>
+            {authorLabel(row.author)}
           </span>
         </div>
       ),
@@ -152,7 +157,7 @@ export default function LedgerPage() {
           >
             <option>All authors</option>
             {state.status === "ready" && Array.from(new Set(state.data.map(e => e.author))).map(author => (
-              <option key={author} value={author}>{author}</option>
+              <option key={author} value={author}>{authorLabel(author)}</option>
             ))}
           </select>
         </div>

@@ -4,6 +4,7 @@ import { useEffect, useState, Suspense, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import { PageLayout } from "@/components/PageLayout";
 import { RiskBadge } from "@/components/RiskBadge";
+import { authorLabel } from "@/lib/utils";
 import { LedgerStatusBadge } from "@/components/LedgerStatusBadge";
 import { LedgerEntry, fetchLedgerEntry } from "@/lib/ledger-data";
 import { DataSource } from "@/lib/fallback";
@@ -123,7 +124,9 @@ function LedgerDetailContent({ txId }: { txId: string }) {
           <div>
             <div className="flex items-center gap-3 mb-2">
               <LedgerStatusBadge status={entry.status} entryTypeRaw={entry.entryTypeRaw} />
-              <RiskBadge risk={entry.risk} />
+              {entry.risk === "UNKNOWN"
+                ? <span className="text-xs text-[var(--color-text-muted)]">Risk not recorded</span>
+                : <RiskBadge risk={entry.risk} />}
               <span className="text-[0.6875rem] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                 {entry.category}
               </span>
@@ -143,7 +146,7 @@ function LedgerDetailContent({ txId }: { txId: string }) {
         </div>
 
         <div className="grid grid-cols-3 gap-4 mb-6">
-          <Metric label="Author" value={entry.author} />
+          <Metric label="Author" value={authorLabel(entry.author)} />
           <Metric label="When" value={entry.timeAgo} />
           <Metric
             label="Hotspots crossed"
