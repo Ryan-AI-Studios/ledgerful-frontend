@@ -9,6 +9,21 @@ interface SignatureValidationTableProps {
   entries: SignatureEntry[];
 }
 
+function SignerKey({ entry }: { entry: SignatureEntry }) {
+  const muted = "text-xs text-[var(--color-text-muted)]";
+  // An older server does not send the field.
+  if (entry.signerFingerprint === undefined) return <span className={muted}>Not reported</span>;
+  if (entry.signerFingerprint === null) {
+    return <span className={muted}>{entry.signerKnown == null ? "No key" : "Not a readable key"}</span>;
+  }
+  return (
+    <div className="flex flex-col gap-0.5">
+      <code className="text-xs font-mono text-[var(--color-text-primary)]">{entry.signerFingerprint}</code>
+      <span className={muted}>{entry.signerKnown ? "In your trusted keys" : "Not in your trusted keys"}</span>
+    </div>
+  );
+}
+
 export function SignatureValidationTable({ entries }: SignatureValidationTableProps) {
   const [filter, setFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
@@ -86,6 +101,11 @@ export function SignatureValidationTable({ entries }: SignatureValidationTablePr
           </div>
         );
       },
+    },
+    {
+      key: "signerKey",
+      header: "Signer key",
+      cell: (row) => <SignerKey entry={row} />,
     },
   ];
 

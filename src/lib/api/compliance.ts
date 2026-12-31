@@ -25,6 +25,8 @@ export async function fetchSignatureEntries(): Promise<SignatureEntry[]> {
     committedAt: entry.committedAt,
     status: normalizeSignatureStatus(entry.status),
     category: entry.category,
+    signerFingerprint: entry.signerFingerprint,
+    signerKnown: entry.signerKnown,
   }));
 }
 

@@ -5,13 +5,17 @@ import { SignatureValidationTable } from "@/components/SignatureValidationTable"
 import { VerificationTrendSparkline } from "@/components/VerificationTrendSparkline";
 import type { ComplianceSummary, LedgerEntry, TrendPoint } from "@/lib/types";
 import LedgerPage from "../ledger/page";
+import LedgerDetailPage from "../ledger/detail/page";
 import TrendsPage from "../trends/page";
 
-const mocks = vi.hoisted(() => ({ fetchTrends: vi.fn(), fetchLedger: vi.fn() }));
+const mocks = vi.hoisted(() => ({ fetchTrends: vi.fn(), fetchLedger: vi.fn(), fetchLedgerEntry: vi.fn() }));
 
 vi.mock("@/lib/trends-data", () => ({ fetchTrends: mocks.fetchTrends }));
-vi.mock("@/lib/ledger-data", () => ({ fetchLedger: mocks.fetchLedger }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/lib/ledger-data", () => ({ fetchLedger: mocks.fetchLedger, fetchLedgerEntry: mocks.fetchLedgerEntry }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams("txId=tx-1"),
+}));
 vi.mock("@/components/PageLayout", () => ({
   PageLayout: ({ children }: { children: React.ReactNode }) => <main>{children}</main>,
 }));
@@ -28,7 +32,24 @@ describe("Signature table", () => {
     expect(screen.getByRole("combobox", { name: "Filter by entity" })).toHaveTextContent("All Entities");
     expect(screen.getByRole("textbox", { name: "Search transactions, entities, summaries, or categories" }))
       .toBeInTheDocument();
-    expect(document.body.innerHTML).not.toMatch(/signer/i);
+    // The server sent no key, so none is claimed.
+    expect(screen.getByRole("columnheader", { name: "Signer key" })).toBeInTheDocument();
+    expect(screen.getByText("Not reported")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/trusted keys/);
+  });
+
+  it.each([
+    ["7a3f9c1e5b2d8046", true, "In your trusted keys"],
+    ["7a3f9c1e5b2d8046", false, "Not in your trusted keys"],
+    [null, null, "No key"],
+    [null, false, "Not a readable key"],
+  ])("shows the signer key %s (known %s)", (signerFingerprint, signerKnown, text) => {
+    render(<SignatureValidationTable entries={[{
+      txId: "tx-1", entity: "src/pricing.js", summary: "s", committedAt: "2026-01-01T00:00:00Z",
+      status: "INVALID", category: "FEATURE", signerFingerprint, signerKnown,
+    }]} />);
+    expect(screen.getByText(text)).toBeInTheDocument();
+    if (signerFingerprint) expect(screen.getByText(signerFingerprint)).toBeInTheDocument();
   });
 
   it("says there are no records when there are none", () => {
@@ -51,7 +72,7 @@ describe("Compliance cards", () => {
   it("says neither valid nor invalid with no signatures", () => {
     show({ totalSigned: 0, validityPercent: 0 });
     expect(screen.getByText("No signatures")).toBeInTheDocument();
-    expect(screen.getByText("N/A")).not.toHaveClass("text-[var(--color-danger)]");
+    expect(screen.getByText("N/A").className).not.toMatch(/danger|warning|success/);
     expect(screen.queryByText("0%")).not.toBeInTheDocument();
     expect(screen.queryByText("Action required")).not.toBeInTheDocument();
     expect(screen.queryByText("All signatures valid")).not.toBeInTheDocument();
@@ -79,14 +100,29 @@ describe("Verification trend", () => {
       "Verification trend sparkline showing 3 passed and 1 failed on 2026-12-31",
     );
     expect(lines()).toHaveLength(2);
-    for (const line of lines()) {
+    for (const [index, line] of lines().entries()) {
       const [from, to] = line.getAttribute("points")!.split(" ");
-      expect(from).toMatch(/^199\.5,/);
-      expect(to).toBe(from.replace("199.5", "200.5"));
+      const start = ["187.5", "211.5"][index];
+      expect(from.split(",")[0]).toBe(start);
+      expect(to).toBe(from.replace(start, String(Number(start) + 1)));
       expect(line).toHaveAttribute("stroke-linecap", "round");
       expect(line).toHaveAttribute("stroke-width", "8");
     }
     expect(screen.getByText("2026-12-31")).toBeInTheDocument();
+  });
+
+  it.each([[3, 3], [0, 0]])("keeps equal counts apart (%i passed, %i failed)", (passed, failed) => {
+    const day = (date: string) => ({ date, passed, failed });
+    const { rerender } = render(<VerificationTrendSparkline data={[day("2026-12-31")]} />);
+    const [passedDot, failedDot] = lines().map((line) => line.getAttribute("points")!);
+    expect(passedDot).not.toBe(failedDot);
+    expect(passedDot.split(",")[1].split(" ")[0]).toBe(failedDot.split(",")[1].split(" ")[0]);
+    // Two lines lie on each other: the upper one is dashed.
+    rerender(<VerificationTrendSparkline data={[day("2026-12-30"), day("2026-12-31")]} />);
+    const [passedLine, failedLine] = lines();
+    expect(passedLine.getAttribute("points")).toBe(failedLine.getAttribute("points"));
+    expect(passedLine).not.toHaveAttribute("stroke-dasharray");
+    expect(failedLine).toHaveAttribute("stroke-dasharray");
   });
 
   it("says when there is no data", () => {
@@ -112,6 +148,21 @@ describe("Hotspot trend", () => {
     render(<TrendsPage />);
     expect(await screen.findByText("No trend data available for this range.")).toBeInTheDocument();
     expect(screen.queryByRole("img", { name: /Hotspot History Chart/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("Ledger detail page", () => {
+  it("shows an unknown author and a missing risk as not recorded", async () => {
+    const entry: LedgerEntry = {
+      txId: "tx-1", category: "FEATURE", status: "COMMITTED", summary: "s", reason: "r",
+      author: "unknown", timeAgo: "now", files: [], hotspotsCrossed: null, testsRun: null,
+      flakes: null, risk: "UNKNOWN", verificationStatus: null,
+    };
+    mocks.fetchLedgerEntry.mockResolvedValue({ data: entry, source: "live" });
+    render(<LedgerDetailPage />);
+    expect(await screen.findByText("Risk not recorded")).toBeInTheDocument();
+    expect(screen.getByText("Not recorded")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/unknown|UNK/);
   });
 });
 

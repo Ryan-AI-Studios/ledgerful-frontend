@@ -53,7 +53,7 @@ export function ComplianceSummaryCards({
         label="Validity Score"
         value={noSignatures ? "N/A" : `${summary.validityPercent}%`}
         subValue={noSignatures ? "No signatures" : summary.validityPercent === 100 ? "All signatures valid" : "Action required"}
-        tone={noSignatures ? "neutral" : summary.validityPercent > 99 ? "success" : summary.validityPercent > 95 ? "warning" : "danger"}
+        tone={noSignatures ? "neutral" : summary.validityPercent === 100 ? "success" : summary.validityPercent > 95 ? "warning" : "danger"}
       />
       <Card
         icon={History}

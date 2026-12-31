@@ -28,13 +28,15 @@ export function VerificationTrendSparkline({ data }: VerificationTrendSparklineP
   // A line through one point draws nothing. A very short line with round caps
   // draws a dot that stays round although the chart is stretched.
   const single = data.length === 1;
+  // Side by side, so that equal counts do not cover each other.
+  const dotX = { passed: width / 2 - 12, failed: width / 2 + 12 };
 
   const getPoints = (type: "passed" | "failed") => {
     const points = data.map((p, i) => {
       const x = paddingX + i * stepX;
       const val = p[type];
       const y = height - paddingY - (val / maxTotal) * (height - paddingY * 2);
-      return single ? `${width / 2 - 0.5},${y} ${width / 2 + 0.5},${y}` : `${x},${y}`;
+      return single ? `${dotX[type] - 0.5},${y} ${dotX[type] + 0.5},${y}` : `${x},${y}`;
     });
     return points.join(" ");
   };
@@ -51,7 +53,7 @@ export function VerificationTrendSparkline({ data }: VerificationTrendSparklineP
         : "Verification trend sparkline showing passed and failed counts over time"}
     >
       <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)] mb-6">
-        Activity Trend (Last 15 Runs)
+        Activity Trend by Day
       </h2>
       
       <div className="relative h-[120px] w-full group">
@@ -81,11 +83,12 @@ export function VerificationTrendSparkline({ data }: VerificationTrendSparklineP
             className="transition-all duration-300"
           />
           
-          {/* Failed Trend */}
+          {/* Failed Trend. Dashed, so that a passed line below it stays visible. */}
           <polyline
             fill="none"
             stroke="var(--color-danger)"
             strokeWidth={single ? 8 : 2.5}
+            strokeDasharray={single ? undefined : "6 8"}
             strokeLinecap="round"
             strokeLinejoin="round"
             vectorEffect="non-scaling-stroke"
@@ -102,7 +105,10 @@ export function VerificationTrendSparkline({ data }: VerificationTrendSparklineP
             <span className="text-xs font-medium text-[var(--color-text-secondary)]">Passed</span>
           </div>
           <div className="flex items-center gap-2">
-            <div className="w-3 h-0.5 bg-[var(--color-danger)] rounded-full" />
+            <div className="flex w-3 justify-between">
+              <div className="w-1 h-0.5 bg-[var(--color-danger)] rounded-full" />
+              <div className="w-1 h-0.5 bg-[var(--color-danger)] rounded-full" />
+            </div>
             <span className="text-xs font-medium text-[var(--color-text-secondary)]">Failed</span>
           </div>
         </div>

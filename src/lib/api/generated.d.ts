@@ -747,8 +747,9 @@ export type components = {
          *     recent ledger.
          *
          *     Returns a bare JSON array of `{ txId, entity, summary, committedAt,
-         *     status, category }` (camelCase) sorted by `committed_at` DESC, bounded to
-         *     the most recent `COMPLIANCE_SIGNATURES_LIMIT` (100) entries.
+         *     status, category, signerFingerprint, signerKnown }` (camelCase) sorted by
+         *     `committed_at` DESC, bounded to the most recent
+         *     `COMPLIANCE_SIGNATURES_LIMIT` (100) entries.
          *
          *     `status` is the string `VALID` | `INVALID` | `SKIPPED`:
          *     - `(Some(sig), Some(pub))` → `verify_signature(...)` → `VALID` if true,
@@ -766,6 +767,18 @@ export type components = {
             readonly category: string;
             readonly committedAt: string;
             readonly entity: string;
+            /**
+             * @description The first 16 hex characters of the entry's stored public key, as the CLI
+             *     prints it. `null` when the entry has no key, or when the stored value is
+             *     not a 64-character hex key.
+             */
+            readonly signerFingerprint?: string | null;
+            /**
+             * @description Whether that key is in `intent.trusted_public_keys`. It does not say
+             *     that the signature is valid: see `status`. `null` when the entry has no
+             *     key, `false` for a stored value that is not a key.
+             */
+            readonly signerKnown?: boolean | null;
             readonly status: string;
             readonly summary: string;
             readonly txId: string;
@@ -966,6 +979,11 @@ export type components = {
             readonly id: string;
             readonly lastTouchedAt?: string | null;
             readonly rank: number;
+            /**
+             * @description `CRITICAL`, `HIGH`, `MEDIUM` or `LOW`, from `displayScore`, which is
+             *     relative to the strongest file of the project. A file with `complexity`
+             *     below 10 is at most `MEDIUM`, below 20 at most `HIGH`.
+             */
             readonly riskLevel: string;
             /** Format: float */
             readonly riskScore: number;

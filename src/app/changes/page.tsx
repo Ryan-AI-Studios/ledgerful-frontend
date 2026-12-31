@@ -65,7 +65,12 @@ export default function ChangesPage() {
     setSelectedKey(null);
   }
 
+  // Only the newest request may set the rows: an older answer can come later.
+  const newestLoad = useRef(0);
+
   const load = useCallback((daysWindow: number, mode: "replace" | "more") => {
+    const request = ++newestLoad.current;
+    const isNewest = () => request === newestLoad.current;
     if (mode === "replace") {
       setTimeout(() => setState({ status: "loading" }), 0);
     } else {
@@ -73,16 +78,18 @@ export default function ChangesPage() {
     }
     fetchChanges(daysWindow)
       .then((result) => {
+        if (!isNewest()) return;
         setState({ status: "ready", data: result.data, source: result.source, days: daysWindow });
       })
       .catch(() => {
+        if (!isNewest()) return;
         setState({
           status: "error",
           message: "Could not load changes. The Ledgerful daemon may not be running.",
         });
       })
       .finally(() => {
-        setLoadingMore(false);
+        if (isNewest()) setLoadingMore(false);
       });
   }, []);
 
@@ -185,9 +192,10 @@ export default function ChangesPage() {
       <div className="bg-[var(--color-surface-alt)] border border-[var(--color-border)] rounded-lg p-6">
         <div className="flex items-center justify-between mb-4">
           <div role="status" className="text-sm text-[var(--color-text-muted)]">
-            Last {days} days ·{" "}
-            {state.status === "ready" && `${riskFilter === "all" ? state.data.length : `${rows.length} of ${state.data.length}`} changes · `}
-            sorted by risk then time
+            {state.status === "ready"
+              // state.days is the window of the loaded rows, not the one being fetched.
+              ? `Last ${state.days} days · ${riskFilter === "all" ? state.data.length : `${rows.length} of ${state.data.length}`} changes · sorted by risk then time`
+              : state.status === "loading" && `Loading the last ${days} days…`}
           </div>
           <div className="flex items-center gap-2">
             <select
@@ -251,7 +259,6 @@ export default function ChangesPage() {
               rows={rows}
               getRowKey={changeRowKey}
               emptyMessage={state.data.length > 0 ? "No changes match this risk filter." : (
-                // state.days is the window of the loaded rows, not the one being fetched.
                 <div className="flex flex-col items-center gap-3">
                   <span>No changes in the last {state.days} days.</span>
                   {canLoadMore && (

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChangeEntry, UiRiskLevel } from "@/lib/types";
 import ChangesPage from "../changes/page";
@@ -130,6 +130,8 @@ describe("Changes with an empty window", () => {
     render(<ChangesPage />);
     for (const [days, next] of [[7, 30], [30, 90], [90, 365]]) {
       await screen.findByText(`No changes in the last ${days} days.`);
+      const status = screen.getByRole("status");
+      expect(status).toHaveTextContent(`Last ${days} days · 0 changes`);
       const button = screen.getByRole("button", { name: `Show last ${next} days` });
       button.focus();
       fireEvent.click(button);
@@ -138,11 +140,28 @@ describe("Changes with an empty window", () => {
       expect(range).toHaveValue(String(next));
       // Until the wider answer arrives, the text names the window that was loaded.
       expect(screen.getByText(`No changes in the last ${days} days.`)).toBeInTheDocument();
+      expect(status).toHaveTextContent(`Last ${days} days · 0 changes`);
       expect(mocks.fetchChanges).toHaveBeenLastCalledWith(next);
     }
     await screen.findByText("No changes in the last 365 days.");
     expect(wider()).not.toBeInTheDocument();
     expect(screen.queryByText("No entries found.")).not.toBeInTheDocument();
+  });
+
+  it("ignores the answer of an older request", async () => {
+    serve([]);
+    render(<ChangesPage />);
+    await screen.findByText("No changes in the last 7 days.");
+    const answers: ((answer: { data: ChangeEntry[]; source: string }) => void)[] = [];
+    mocks.fetchChanges.mockImplementation(() => new Promise((done) => { answers.push(done); }));
+    fireEvent.click(screen.getByRole("button", { name: "Show last 30 days" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Time range" }), { target: { value: "90" } });
+    expect(await screen.findByText("Loading the last 90 days…")).toBeInTheDocument();
+    await act(async () => answers[1]({ data: rows, source: "mock" }));
+    await act(async () => answers[0]({ data: [], source: "mock" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Last 90 days · 5 changes");
+    expect(screen.getByText("src/high.ts")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Load more/ })).toBeEnabled();
   });
 
   it("keeps focus on the range when the wider window has rows", async () => {
