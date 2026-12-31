@@ -41,6 +41,7 @@ describe("Signature table", () => {
   it.each([
     ["7a3f9c1e5b2d8046", true, "In your trusted keys"],
     ["7a3f9c1e5b2d8046", false, "Not in your trusted keys"],
+    ["7a3f9c1e5b2d8046", null, "Trust not reported"],
     [null, null, "No key"],
     [null, false, "Not a readable key"],
   ])("shows the signer key %s (known %s)", (signerFingerprint, signerKnown, text) => {

@@ -30,7 +30,8 @@ export default function ChangesPage() {
   const listControl = useRef<HTMLSelectElement>(null);
   const evidenceTriggers = useRef(new Map<string, HTMLButtonElement>());
   const days = DAY_STEPS[daysIndex] ?? DAY_STEPS[DAY_STEPS.length - 1];
-  const canLoadMore = daysIndex < DAY_STEPS.length - 1;
+  // The button stays while the last step loads: the rows shown are still those before it.
+  const canLoadMore = loadingMore || daysIndex < DAY_STEPS.length - 1;
   const rows = state.status === "ready"
     ? state.data.filter((row) => matchesRiskFilter(row.risk, riskFilter))
     : [];
@@ -301,9 +302,9 @@ export default function ChangesPage() {
               {loadingMore ? "Loading…" : `Load more (last ${DAY_STEPS[daysIndex + 1]} days)`}
               {!loadingMore && <ArrowRight className="w-4 h-4" aria-hidden="true" />}
             </button>
-          ) : (
+          ) : state.status === "ready" && (
             <span className="text-sm text-[var(--color-text-muted)]">
-              Showing the widest window supported ({days} days).
+              Showing the widest window supported ({state.days} days).
             </span>
           )}
         </div>

@@ -16,10 +16,13 @@ function SignerKey({ entry }: { entry: SignatureEntry }) {
   if (entry.signerFingerprint === null) {
     return <span className={muted}>{entry.signerKnown == null ? "No key" : "Not a readable key"}</span>;
   }
+  const trust = entry.signerKnown == null
+    ? "Trust not reported"
+    : entry.signerKnown ? "In your trusted keys" : "Not in your trusted keys";
   return (
     <div className="flex flex-col gap-0.5">
       <code className="text-xs font-mono text-[var(--color-text-primary)]">{entry.signerFingerprint}</code>
-      <span className={muted}>{entry.signerKnown ? "In your trusted keys" : "Not in your trusted keys"}</span>
+      <span className={muted}>{trust}</span>
     </div>
   );
 }

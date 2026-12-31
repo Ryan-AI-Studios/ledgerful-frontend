@@ -142,8 +142,12 @@ describe("Changes with an empty window", () => {
       expect(screen.getByText(`No changes in the last ${days} days.`)).toBeInTheDocument();
       expect(status).toHaveTextContent(`Last ${days} days · 0 changes`);
       expect(mocks.fetchChanges).toHaveBeenLastCalledWith(next);
+      // The page is loading and does not claim the wider window yet.
+      expect(screen.getAllByRole("button", { name: "Loading…" })).toHaveLength(2);
+      expect(screen.queryByText(/widest window/)).not.toBeInTheDocument();
     }
     await screen.findByText("No changes in the last 365 days.");
+    expect(screen.getByText("Showing the widest window supported (365 days).")).toBeInTheDocument();
     expect(wider()).not.toBeInTheDocument();
     expect(screen.queryByText("No entries found.")).not.toBeInTheDocument();
   });
