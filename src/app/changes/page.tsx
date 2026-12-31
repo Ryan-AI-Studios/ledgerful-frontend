@@ -15,7 +15,7 @@ import { AlertCircle, RefreshCw, ArrowRight } from "lucide-react";
 type ChangesState =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; data: ChangeEntry[]; source: DataSource };
+  | { status: "ready"; data: ChangeEntry[]; source: DataSource; days: number };
 
 /** API only supports `days` (no offset). Load more widens the window. */
 const DAY_STEPS = [7, 30, 90, 365] as const;
@@ -30,7 +30,8 @@ export default function ChangesPage() {
   const listControl = useRef<HTMLSelectElement>(null);
   const evidenceTriggers = useRef(new Map<string, HTMLButtonElement>());
   const days = DAY_STEPS[daysIndex] ?? DAY_STEPS[DAY_STEPS.length - 1];
-  const canLoadMore = daysIndex < DAY_STEPS.length - 1;
+  // The button stays while the last step loads: the rows shown are still those before it.
+  const canLoadMore = loadingMore || daysIndex < DAY_STEPS.length - 1;
   const rows = state.status === "ready"
     ? state.data.filter((row) => matchesRiskFilter(row.risk, riskFilter))
     : [];
@@ -65,7 +66,12 @@ export default function ChangesPage() {
     setSelectedKey(null);
   }
 
+  // Only the newest request may set the rows: an older answer can come later.
+  const newestLoad = useRef(0);
+
   const load = useCallback((daysWindow: number, mode: "replace" | "more") => {
+    const request = ++newestLoad.current;
+    const isNewest = () => request === newestLoad.current;
     if (mode === "replace") {
       setTimeout(() => setState({ status: "loading" }), 0);
     } else {
@@ -73,16 +79,18 @@ export default function ChangesPage() {
     }
     fetchChanges(daysWindow)
       .then((result) => {
-        setState({ status: "ready", data: result.data, source: result.source });
+        if (!isNewest()) return;
+        setState({ status: "ready", data: result.data, source: result.source, days: daysWindow });
       })
       .catch(() => {
+        if (!isNewest()) return;
         setState({
           status: "error",
           message: "Could not load changes. The Ledgerful daemon may not be running.",
         });
       })
       .finally(() => {
-        setLoadingMore(false);
+        if (isNewest()) setLoadingMore(false);
       });
   }, []);
 
@@ -185,9 +193,10 @@ export default function ChangesPage() {
       <div className="bg-[var(--color-surface-alt)] border border-[var(--color-border)] rounded-lg p-6">
         <div className="flex items-center justify-between mb-4">
           <div role="status" className="text-sm text-[var(--color-text-muted)]">
-            Last {days} days ·{" "}
-            {state.status === "ready" && `${riskFilter === "all" ? state.data.length : `${rows.length} of ${state.data.length}`} changes · `}
-            sorted by risk then time
+            {state.status === "ready"
+              // state.days is the window of the loaded rows, not the one being fetched.
+              ? `Last ${state.days} days · ${riskFilter === "all" ? state.data.length : `${rows.length} of ${state.data.length}`} changes · sorted by risk then time`
+              : state.status === "loading" && `Loading the last ${days} days…`}
           </div>
           <div className="flex items-center gap-2">
             <select
@@ -250,7 +259,25 @@ export default function ChangesPage() {
               columns={columns}
               rows={rows}
               getRowKey={changeRowKey}
-              emptyMessage={state.data.length > 0 ? "No changes match this risk filter." : undefined}
+              emptyMessage={state.data.length > 0 ? "No changes match this risk filter." : (
+                <div className="flex flex-col items-center gap-3">
+                  <span>No changes in the last {state.days} days.</span>
+                  {canLoadMore && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // This button goes away when rows arrive, so hand focus to the range.
+                        listControl.current?.focus();
+                        handleLoadMore();
+                      }}
+                      disabled={loadingMore}
+                      className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-raised)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] disabled:opacity-50"
+                    >
+                      {loadingMore ? "Loading…" : `Show last ${DAY_STEPS[daysIndex + 1]} days`}
+                    </button>
+                  )}
+                </div>
+              )}
             />
             {selected ? (
               <ChangeEvidencePanel
@@ -275,9 +302,9 @@ export default function ChangesPage() {
               {loadingMore ? "Loading…" : `Load more (last ${DAY_STEPS[daysIndex + 1]} days)`}
               {!loadingMore && <ArrowRight className="w-4 h-4" aria-hidden="true" />}
             </button>
-          ) : (
+          ) : state.status === "ready" && (
             <span className="text-sm text-[var(--color-text-muted)]">
-              Showing the widest window supported ({days} days).
+              Showing the widest window supported ({state.days} days).
             </span>
           )}
         </div>

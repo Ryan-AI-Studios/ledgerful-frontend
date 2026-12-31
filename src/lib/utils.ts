@@ -73,3 +73,12 @@ export function formatDuration(ms: number): string {
   const remainingMinutes = minutes % 60;
   return remainingMinutes > 0 ? `${hours}h ${remainingMinutes}m` : `${hours}h`;
 }
+
+/** The daemon writes "unknown" when an entry holds no author; that is not a name. */
+export function isAuthorRecorded(author: string): boolean {
+  return author !== "" && author !== "unknown";
+}
+
+export function authorLabel(author: string): string {
+  return isAuthorRecorded(author) ? author : "Not recorded";
+}

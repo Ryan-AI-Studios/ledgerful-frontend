@@ -244,7 +244,7 @@ export interface ComplianceSummary {
   validityPercent: number;
   lastAuditAt?: string | null;
   oldestUnaddressedAdr?: AdrEntry;
-  hotspotDeltaPercent: number;
+  hotspotDeltaPercent?: number | null;
 }
 
 export interface SignatureEntry {
@@ -254,6 +254,10 @@ export interface SignatureEntry {
   committedAt: string;
   status: "VALID" | "INVALID" | "SKIPPED";
   category: string;
+  /** Start of the stored public key. Null without a key; missing from older servers. */
+  signerFingerprint?: string | null;
+  /** Whether the key is one of the trusted keys. Says nothing about the signature. */
+  signerKnown?: boolean | null;
 }
 
 export interface AdrEntry {

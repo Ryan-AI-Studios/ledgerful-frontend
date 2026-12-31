@@ -30,6 +30,17 @@ describe("Compliance API", () => {
     await fetchSignatureEntries();
     expect(apiGet).toHaveBeenCalledWith("/compliance/signatures");
   });
+
+  it("fetchSignatureEntries keeps the signer key, and its absence", async () => {
+    const entry = { txId: "t", entity: "e", summary: "s", committedAt: "c", status: "VALID", category: "FEATURE" };
+    (apiGet as Mock).mockResolvedValueOnce([
+      { ...entry, signerFingerprint: "7a3f9c1e5b2d8046", signerKnown: true },
+      entry,
+    ]);
+    const [known, older] = await fetchSignatureEntries();
+    expect(known).toMatchObject({ signerFingerprint: "7a3f9c1e5b2d8046", signerKnown: true });
+    expect(older.signerFingerprint).toBeUndefined();
+  });
 });
 
 describe("Compliance Data Logic", () => {

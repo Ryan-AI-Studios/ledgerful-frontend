@@ -69,7 +69,7 @@ export default function TrendsPage() {
     const yScale = (height - padding * 2) / (maxScore - minScore);
 
     const points = state.data.map((p, i) => ({
-      x: padding + i * xStep,
+      x: state.data.length === 1 ? width / 2 : padding + i * xStep,
       y: height - padding - (p.score - minScore) * yScale,
       data: p
     }));
@@ -153,7 +153,9 @@ export default function TrendsPage() {
                 className="w-full h-auto overflow-visible"
                 preserveAspectRatio="none"
                 role="img"
-                aria-label={`${range}-Day Hotspot History Chart`}
+                aria-label={chartData.points.length === 1
+                  ? `${range}-Day Hotspot History Chart: one point, score ${chartData.points[0].data.score} on ${chartData.points[0].data.date}`
+                  : `${range}-Day Hotspot History Chart`}
               >
                 {/* Grid Lines */}
                 {[0, 25, 50, 75, 100].map((level) => {
@@ -215,6 +217,16 @@ export default function TrendsPage() {
                     d={`${chartData.pathData} L ${chartData.points[chartData.points.length - 1].x} ${chartData.height - chartData.padding} L ${chartData.points[0].x} ${chartData.height - chartData.padding} Z`}
                     fill="url(#gradient)"
                     className="opacity-10"
+                  />
+                )}
+
+                {/* A line through one point draws nothing */}
+                {chartData.points.length === 1 && (
+                  <circle
+                    cx={chartData.points[0].x}
+                    cy={chartData.points[0].y}
+                    r="6"
+                    fill="var(--color-primary)"
                   />
                 )}
 

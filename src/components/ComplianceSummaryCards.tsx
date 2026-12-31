@@ -31,6 +31,10 @@ export function ComplianceSummaryCards({
     source === "mock" || Object.prototype.hasOwnProperty.call(summary, "oldestUnaddressedAdr");
   const adr = summary.oldestUnaddressedAdr;
 
+  // With nothing signed, the API's percent says neither valid nor invalid.
+  const noSignatures = summary.totalSigned === 0;
+  const hotspot = describeHotspotDelta(summary.hotspotDeltaPercent);
+
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
       <Card
@@ -47,16 +51,16 @@ export function ComplianceSummaryCards({
       <Card
         icon={FileCheck}
         label="Validity Score"
-        value={`${summary.validityPercent}%`}
-        subValue={summary.validityPercent === 100 ? "Clean audit" : "Action required"}
-        tone={summary.validityPercent > 99 ? "success" : summary.validityPercent > 95 ? "warning" : "danger"}
+        value={noSignatures ? "N/A" : `${summary.validityPercent}%`}
+        subValue={noSignatures ? "No signatures" : summary.validityPercent === 100 ? "All signatures valid" : "Action required"}
+        tone={noSignatures ? "neutral" : summary.validityPercent === 100 ? "success" : summary.validityPercent > 95 ? "warning" : "danger"}
       />
       <Card
         icon={History}
         label="Last Audit"
         value={formatDate(summary.lastAuditAt)}
-        subValue={summary.hotspotDeltaPercent <= 0 ? `${Math.abs(summary.hotspotDeltaPercent)}% reduction in hotspots` : `${summary.hotspotDeltaPercent}% increase in hotspots`}
-        tone={summary.hotspotDeltaPercent <= 0 ? "success" : "warning"}
+        subValue={hotspot.text}
+        tone={hotspot.tone}
       />
       {showAdrCard &&
         (adr ? (
@@ -78,6 +82,14 @@ export function ComplianceSummaryCards({
         ))}
     </div>
   );
+}
+
+function describeHotspotDelta(delta?: number | null): Pick<CardProps, "tone"> & { text: string } {
+  if (delta == null) return { text: "Hotspot change not recorded", tone: "neutral" };
+  if (delta === 0) return { text: "No change in hotspots", tone: "neutral" };
+  return delta < 0
+    ? { text: `${Math.abs(delta)}% reduction in hotspots`, tone: "success" }
+    : { text: `${delta}% increase in hotspots`, tone: "warning" };
 }
 
 interface CardProps {
